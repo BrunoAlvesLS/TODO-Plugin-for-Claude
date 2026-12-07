@@ -16,9 +16,13 @@ Windows only for Auto-sync (they use Windows Task Scheduler and Windows notifica
 
 ## Setup
 
+### From your organization's plugin library
+
+If your organization has published this plugin: open the Claude app, go to **Settings → Plugins**, find **todo-pane** and install it. Start a **new session** and run `/todo`. Updates arrive when the organization republishes the plugin; start a new session to use the new version. You need [Node.js](https://nodejs.org) on your PATH: the plugin runs `node` on every prompt (title hook) and for its file watcher. The skills named in `rules/generic.md` (`lsc-dev-toolkit:*`) are optional; without them Claude follows the written steps.
+
 ### For humans (2 minutes)
 
-You need the Claude desktop app and [Node.js](https://nodejs.org) (on your PATH). For the Azure DevOps Auto-sync you also need Windows and the [Azure CLI](https://aka.ms/installazurecliwindows) signed in with `az login`.
+You need the Claude desktop app and [Node.js](https://nodejs.org) (required, on your PATH: the plugin runs `node` on every prompt and for its file watcher). For the Azure DevOps Auto-sync you also need Windows and the [Azure CLI](https://aka.ms/installazurecliwindows) signed in with `az login`.
 
 1. On the GitHub page of this repo press **Code → Download ZIP**.
 2. In the Claude app open **Settings → Plugins → Add** and import the ZIP file.
