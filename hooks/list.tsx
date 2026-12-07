@@ -230,7 +230,7 @@ const List: ClientModule<Props, State> = (props, surface) => {
     const hover = { scope: `${mode}-${id}`, backgroundColor: fill, color: 'white' }
     return (
       <Button key={`${mode}-${id}`} onPress={onPress} hover={hover}>
-        <Text backgroundColor={COLOR.buttonBg} color="white" hover={hover}>
+        <Text color="white" hover={hover}>
           {label}
         </Text>
       </Button>
@@ -358,7 +358,7 @@ const List: ClientModule<Props, State> = (props, surface) => {
             onPress={() => send({ op: 'toggle', id: t.id })}
             hover={{ scope: `chk-${t.id}-${mode}`, backgroundColor: COLOR.checkHover }}
           >
-            <Text backgroundColor={t.isDone ? COLOR.checkOn : COLOR.checkOff} color="white">
+            <Text color="white">
               {t.isDone ? ' ✓ ' : '   '}
             </Text>
           </Button>

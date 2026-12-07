@@ -1028,7 +1028,7 @@ export const register: Register = (on, options) => {
       const hover = { scope: key, backgroundColor: hoverBg, color: 'white' }
       return (
         <Button key={key} onPress={onPress} hover={hover}>
-          <Text backgroundColor={BUTTON_BG} color="white" hover={hover}>
+          <Text color="white" hover={hover}>
             {label}
           </Text>
         </Button>
@@ -1102,7 +1102,7 @@ export const register: Register = (on, options) => {
                   onPress={() => void adoSetup($, s)}
                   hover={{ scope: `pick-${s}`, backgroundColor: GO_BG, color: 'white' }}
                 >
-                  <Text backgroundColor={PRIMARY_BG} color="white">{` ${s} `}</Text>
+                  <Text color="white">{` ${s} `}</Text>
                 </Button>
               ))}
             </Box>
@@ -1123,7 +1123,7 @@ export const register: Register = (on, options) => {
                 onPress={() => void adoSetup($, '')}
                 hover={{ scope: 'alerts-setup', backgroundColor: GO_BG, color: 'white' }}
               >
-                <Text backgroundColor={PRIMARY_BG} color="white">
+                <Text color="white">
                   {a.busy ? ' Working... ' : ' Set up '}
                 </Text>
               </Button>
