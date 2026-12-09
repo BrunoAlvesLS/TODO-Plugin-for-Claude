@@ -433,7 +433,7 @@ if (Test-EventEnabled 'childItems') { Invoke-Section 'childItems' {
 
 # 3. Mentions in work item comments, still unanswered
 if (Test-EventEnabled 'mention') { Invoke-Section 'mention' {
-    $ids = @(Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN (@RecentMentions) AND [System.ChangedDate] >= @Today - 14 ORDER BY [System.ChangedDate] DESC" 20)
+    $ids = @(Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN (@RecentMentions) AND [System.ChangedDate] >= @Today - 15 ORDER BY [System.ChangedDate] DESC" 20)
     foreach ($id in $ids) {
         $c = Get-Ado "$Base/$Proj/_apis/wit/workItems/$id/comments?api-version=7.0-preview.3"
         $comments = @($c.comments | Sort-Object -Property id)
@@ -445,6 +445,8 @@ if (Test-EventEnabled 'mention') { Invoke-Section 'mention' {
             if ($namesMe) { $mentionIdx = $i }
         }
         if ($mentionIdx -lt 0) { continue }
+        # Ignore stale mentions: a later bulk edit can make an old ticket look recently changed.
+        if (([datetime]$comments[$mentionIdx].createdDate) -lt (Get-Date).AddDays(-15)) { continue }
         $answered = $false
         for ($i = $mentionIdx + 1; $i -lt $comments.Count; $i++) { if ($comments[$i].createdBy.id -eq $myId) { $answered = $true } }
         if ($answered) { continue }
