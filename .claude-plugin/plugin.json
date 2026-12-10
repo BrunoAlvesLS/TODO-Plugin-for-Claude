@@ -1,6 +1,7 @@
 {
   "name": "todo-pane",
-  "version": "0.6.1",
+  "displayName": "To-Do List with Azure DevOps Sync",
+  "version": "0.6.2",
   "description": "A to-do list that opens beside your Claude chat (/todo). Add, tick off and reorder tasks, and press Start to drop a ready-made opening prompt into the chat box. Optionally keeps itself up to date from Azure DevOps (read-only, Windows): your assigned tickets, mentions, PR replies, review requests, failing builds and merge conflicts become tasks, with a notification.",
   "types": "./types/index.d.ts",
   "userConfig": {
