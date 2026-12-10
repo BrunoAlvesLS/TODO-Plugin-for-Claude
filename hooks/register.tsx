@@ -568,9 +568,8 @@ const writePendingTitle = async ($: Ctx, task: Task, sessionId: string, at: numb
 
 /* ------------------------------------------- Azure DevOps integration (Auto-sync) */
 
-const defaultSettings = (organization: string, project: string) => ({
+const defaultSettings = (organization: string) => ({
   organization,
-  project,
   repository: '',
   intervalMinutes: DEFAULT_INTERVAL_MINUTES,
   windowDays: 30,
@@ -664,10 +663,10 @@ const explainDryRunFailure = (out: string, target: string): string => {
     return 'Azure CLI is not installed. Install it from https://aka.ms/installazurecliwindows, run "az login", then press Set up again.'
   }
   if (/No Azure DevOps token/i.test(out)) {
-    return 'Not signed in to Azure. Run "az login" in a terminal with the account that can see this project, then press Set up again.'
+    return 'Not signed in to Azure. Run "az login" in a terminal with the account that can see your Azure DevOps organization, then press Set up again.'
   }
   const reason = out.trim().split(/\r?\n/).pop() ?? ''
-  return `Could not reach Azure DevOps${reason ? `: ${reason}` : ''}. Check that "az login" uses an account with access to ${target || 'this project'}.`.slice(0, 220)
+  return `Could not reach Azure DevOps${reason ? `: ${reason}` : ''}. Check that "az login" uses an account with access to ${target.split('/')[0] || 'this organization'}.`.slice(0, 220)
 }
 
 const readIntervalMinutes = async ($: Ctx, settingsPath: string): Promise<number> => {
@@ -753,18 +752,18 @@ const adoApplySettings = async ($: Ctx) => {
   }
 }
 
-/** `target` is "organization/project"; ignored when alerts.json already exists. */
+/** `target` is the organization ("organization/project" is accepted, the project part is ignored); ignored when alerts.json already exists. */
 const adoSetup = async ($: Ctx, target: string) => {
   const note = (text: string) => setAlerts($, a => ({ ...a, busy: false, note: text }))
   await setAlerts($, a => ({ ...a, busy: true, note: 'Setting up...' }))
   try {
     const settingsPath = await dataFile($, ado.settingsFile)
     if (!(await $.fs.exists(settingsPath))) {
-      const [org, project] = target.split('/').map(s => s.trim())
-      if (!org || !project) {
-        return note('Type the organization and project as organization/project.')
+      const org = (target.split('/')[0] ?? '').trim()
+      if (!org) {
+        return note('Type the Azure DevOps organization, for example contoso.')
       }
-      await $.fs.write(settingsPath, JSON.stringify(defaultSettings(org, project), null, 2))
+      await $.fs.write(settingsPath, JSON.stringify(defaultSettings(org), null, 2))
     }
     const script = await adoCopyScript($)
 
@@ -1016,7 +1015,8 @@ export const register: Register = (on, options) => {
     const a = await read($, alerts)
     const open = list.filter(t => !t.isDone).length
     const settingsPath = await dataFile($, ado.settingsFile)
-    const suggestions = a.suggestions ?? []
+    // Suggestions are "organization/project" pairs; setup only needs the organization.
+    const suggestions = Array.from(new Set((a.suggestions ?? []).map((s: string): string => s.split('/')[0] ?? '').filter((s: string) => s !== '')))
     const newWindowMs = await readNewWindowMs($)
     // Lets the list mark the task that belongs to this chat; empty when the host gives no id.
     let currentSessionId = ''
@@ -1094,7 +1094,7 @@ export const register: Register = (on, options) => {
           {!a.hasSettings && suggestions.length > 0 && (
             <Box flexDirection="column">
               <Text dimColor>
-                {suggestions.length === 1 ? 'Found your project:' : 'Pick your project:'}
+                {suggestions.length === 1 ? 'Found your organization:' : 'Pick your organization:'}
               </Text>
               {suggestions.map((s: string) => (
                 <Button
@@ -1110,8 +1110,8 @@ export const register: Register = (on, options) => {
           {!a.hasSettings && (
             <Input
               key="alerts-target"
-              label={suggestions.length > 0 ? 'Or type organization/project' : 'Organization/project'}
-              placeholder="for example contoso/MyProject, then press Enter"
+              label={suggestions.length > 0 ? 'Or type the organization' : 'Organization'}
+              placeholder="for example contoso, then press Enter"
               submitLabel="set up"
               onSubmit={(value: string) => void adoSetup($, value)}
             />

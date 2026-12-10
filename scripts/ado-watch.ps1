@@ -186,13 +186,16 @@ if ($Detect) {
 # Settings
 # ---------------------------------------------------------------------------------------------
 
-if (-not $settings -or -not $settings.organization -or -not $settings.project) {
-    Write-Log 'alerts.json is missing or has no organization/project; nothing to do'
+if (-not $settings -or -not $settings.organization) {
+    Write-Log 'alerts.json is missing or has no organization; nothing to do'
     Write-Host 'No settings yet. Set up alerts from the TODO pane.'
     exit 0
 }
 $Org = [string]$settings.organization
-$Proj = [string]$settings.project
+# Everything is read organization-wide. An optional "projects" list limits tickets, mentions and PRs to those
+# projects. The older single "project" key is no longer needed and is ignored.
+$Projects = @()
+if ($settings.projects) { $Projects = @($settings.projects | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Sort-Object -Unique) }
 $RepoFilter = [string]$settings.repository
 $WindowDays = 30
 if ($settings.windowDays) { $WindowDays = [int]$settings.windowDays }
@@ -224,6 +227,13 @@ function Get-TypeExclusion([string]$Prefix = '') {
     if ($ExcludeTypes.Count -eq 0) { return '' }
     $list = ($ExcludeTypes | ForEach-Object { ConvertTo-WiqlLiteral $_ }) -join ','
     return " AND $Prefix[System.WorkItemType] NOT IN ($list)"
+}
+
+# Limits a work item query to the listed projects; empty unless alerts.json has an explicit "projects" list.
+function Get-ProjectScope([string]$Prefix = '') {
+    if ($Projects.Count -eq 0) { return '' }
+    $list = ($Projects | ForEach-Object { ConvertTo-WiqlLiteral $_ }) -join ','
+    return " AND $Prefix[System.TeamProject] IN ($list)"
 }
 
 # Optional roles: the identity fields that make a ticket mine, each with its own state rule.
@@ -309,7 +319,7 @@ function Get-Ado([string]$Url) {
 # WIQL only accepts POST, but it is a query: nothing in ADO changes.
 function Invoke-Wiql([string]$Query) {
     $body = @{ query = $Query } | ConvertTo-Json
-    $r = Invoke-RestMethod -Uri "$Base/$Proj/_apis/wit/wiql?api-version=7.0" -Method Post -Headers $H -Body $body -ContentType 'application/json'
+    $r = Invoke-RestMethod -Uri "$Base/_apis/wit/wiql?api-version=7.0" -Method Post -Headers $H -Body $body -ContentType 'application/json'
     Assert-JsonResponse $r
     return $r
 }
@@ -323,15 +333,25 @@ function Get-WorkItems([int[]]$Ids) {
     $out = @()
     for ($i = 0; $i -lt $Ids.Count; $i += $WorkItemBatchSize) {
         $slice = $Ids[$i..([Math]::Min($i + $WorkItemBatchSize - 1, $Ids.Count - 1))] -join ','
-        $r = Get-Ado "$Base/_apis/wit/workitems?ids=$slice&fields=System.Id,System.Title,System.WorkItemType,System.State,System.AssignedTo,System.Parent&api-version=7.0"
+        $r = Get-Ado "$Base/_apis/wit/workitems?ids=$slice&fields=System.Id,System.Title,System.WorkItemType,System.State,System.AssignedTo,System.Parent,System.TeamProject&api-version=7.0"
         $out += @($r.value)
     }
     return $out
 }
 
-function Get-WorkItemUrl([int]$Id) { return "$Base/$Proj/_workitems/edit/$Id" }
-function Get-PrApiUrl([string]$RepoId, $PrId) { return "$Base/$Proj/_apis/git/repositories/$RepoId/pullrequests/$PrId" }
-function Get-PrWebUrl([string]$RepoId, $PrId) { return "$Base/$Proj/_git/$RepoId/pullrequest/$PrId" }
+# The project of a work item or PR, URL-encoded for use in a link or API path.
+function Get-ProjectSegment($Project) { return [uri]::EscapeDataString([string]$Project) }
+function Get-WorkItemUrl([int]$Id, $Project) { return "$Base/$(Get-ProjectSegment $Project)/_workitems/edit/$Id" }
+function Get-PrApiUrl([string]$RepoId, $PrId, $Project) { return "$Base/$(Get-ProjectSegment $Project)/_apis/git/repositories/$RepoId/pullrequests/$PrId" }
+function Get-PrWebUrl([string]$RepoId, $PrId, $Project) { return "$Base/$(Get-ProjectSegment $Project)/_git/$RepoId/pullrequest/$PrId" }
+
+# Active PRs matching a search (creatorId=... or reviewerId=...) across the whole organization, limited to the "projects" list when there is one.
+function Get-ActivePrs([string]$Criteria) {
+    $r = Get-Ado "$Base/_apis/git/pullrequests?searchCriteria.$Criteria&searchCriteria.status=active&`$top=100&api-version=7.1"
+    $prs = @($r.value)
+    if ($Projects.Count -gt 0) { $prs = @($prs | Where-Object { $Projects -contains [string]$_.repository.project.name }) }
+    return $prs
+}
 
 function Test-AssignedToMe($WorkItem) {
     $assigned = $WorkItem.fields.'System.AssignedTo'
@@ -346,6 +366,28 @@ function Get-ThreadComments($Thread) {
 $conn = Get-Ado "$Base/_apis/connectionData?api-version=7.0-preview"
 $myId = [string]$conn.authenticatedUser.id
 $myName = [string]$conn.authenticatedUser.providerDisplayName
+
+# A project name that does not exist makes Azure DevOps reject every ticket query that lists it, so drop unknown names first.
+# If the project list itself cannot be read, keep the names as written.
+if ($Projects.Count -gt 0) {
+    try {
+        $existing = @()
+        $skip = 0
+        do {
+            $page = @((Get-Ado "$Base/_apis/projects?`$top=100&`$skip=$skip&api-version=7.1").value | ForEach-Object { [string]$_.name })
+            $existing += $page
+            $skip += 100
+        } while ($page.Count -eq 100)
+        $unknown = @($Projects | Where-Object { $existing -notcontains $_ })
+        if ($unknown.Count -gt 0) { Write-Log "projects: not found in $Org, ignored: $($unknown -join ', ')" }
+        $Projects = @($Projects | Where-Object { $existing -contains $_ })
+        if ($Projects.Count -eq 0) {
+            Write-Log 'projects: none of the listed projects exist; nothing to do'
+            Write-Host 'None of the projects in alerts.json exist in the organization.'
+            exit 1
+        }
+    } catch { Write-Log "projects: could not check the list ($($_.Exception.Message)); using it as written" }
+}
 
 # A WIQL naming a field that does not exist fails as a whole (TF51005), so drop such roles first.
 if ($Roles.Count -gt 0) {
@@ -397,21 +439,21 @@ function Invoke-Section([string]$Name, [scriptblock]$Block) {
 if (Test-EventEnabled 'assigned') { Invoke-Section 'assigned' {
     $found = @(Invoke-RoleQueries 'assigned' '' {
         param($Clause)
-        Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE $Clause$(Get-TypeExclusion) AND [System.ChangedDate] >= @Today - $WindowDays ORDER BY [System.ChangedDate] DESC" 100
+        Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE $Clause$(Get-TypeExclusion)$(Get-ProjectScope) AND [System.ChangedDate] >= @Today - $WindowDays ORDER BY [System.ChangedDate] DESC" 100
     })
     $ids = @($found | Select-Object -Unique | Select-Object -First 100)
     foreach ($w in (Get-WorkItems $ids)) {
-        Add-Item "wi-assigned:$($w.id)" 'assigned' "$($w.fields.'System.WorkItemType') $($w.id): $($w.fields.'System.Title')" (Get-WorkItemUrl $w.id) ''
+        Add-Item "wi-assigned:$($w.id)" 'assigned' "$($w.fields.'System.WorkItemType') $($w.id): $($w.fields.'System.Title')" (Get-WorkItemUrl $w.id $w.fields.'System.TeamProject') ''
     }
 } }
 
 # 1b. Tickets where I am the tester (testerField, default Custom.Tester) and the state is testerState (default Resolved = ready to test).
 if (Test-EventEnabled 'tester') { Invoke-Section 'tester' {
     $testerStateLiteral = ConvertTo-WiqlLiteral $TesterState
-    $ids = @(Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE [$TesterField] = @Me AND [System.State] = $testerStateLiteral$(Get-TypeExclusion) AND [System.ChangedDate] >= @Today - $WindowDays ORDER BY [System.ChangedDate] DESC" 100)
+    $ids = @(Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE [$TesterField] = @Me AND [System.State] = $testerStateLiteral$(Get-TypeExclusion)$(Get-ProjectScope) AND [System.ChangedDate] >= @Today - $WindowDays ORDER BY [System.ChangedDate] DESC" 100)
     foreach ($w in (Get-WorkItems $ids)) {
         if (Test-ListedAsMine $w) { continue }
-        Add-Item "wi-tester:$($w.id)" 'tester' "Test $($w.fields.'System.WorkItemType') $($w.id): $($w.fields.'System.Title')" (Get-WorkItemUrl $w.id) ''
+        Add-Item "wi-tester:$($w.id)" 'tester' "Test $($w.fields.'System.WorkItemType') $($w.id): $($w.fields.'System.Title')" (Get-WorkItemUrl $w.id $w.fields.'System.TeamProject') ''
     }
 } }
 
@@ -419,7 +461,7 @@ if (Test-EventEnabled 'tester') { Invoke-Section 'tester' {
 if (Test-EventEnabled 'childItems') { Invoke-Section 'childItems' {
     $rel = @(Invoke-RoleQueries 'childItems' '[Source].' {
         param($Clause)
-        $q = "SELECT [System.Id] FROM WorkItemLinks WHERE $Clause$(Get-TypeExclusion '[Source].')$(Get-TypeExclusion '[Target].') AND [System.Links.LinkType] = 'System.LinkTypes.Hierarchy-Forward' AND [Target].[System.State] NOT IN ($DoneStates) AND [Target].[System.CreatedDate] >= @Today - $WindowDays MODE (MustContain)"
+        $q = "SELECT [System.Id] FROM WorkItemLinks WHERE $Clause$(Get-TypeExclusion '[Source].')$(Get-TypeExclusion '[Target].')$(Get-ProjectScope '[Source].')$(Get-ProjectScope '[Target].') AND [System.Links.LinkType] = 'System.LinkTypes.Hierarchy-Forward' AND [Target].[System.State] NOT IN ($DoneStates) AND [Target].[System.CreatedDate] >= @Today - $WindowDays MODE (MustContain)"
         (Invoke-Wiql $q).workItemRelations | Where-Object { $_.source -and $_.target }
     })
     $parentOf = @{}
@@ -427,15 +469,20 @@ if (Test-EventEnabled 'childItems') { Invoke-Section 'childItems' {
     $ids = @($parentOf.Keys | Select-Object -First 100)
     foreach ($w in (Get-WorkItems $ids)) {
         if (Test-ListedAsMine $w) { continue }
-        Add-Item "wi-child:$($w.id)" 'child' "New $($w.fields.'System.WorkItemType') $($w.id) under ticket $($parentOf[[int]$w.id]): $($w.fields.'System.Title')" (Get-WorkItemUrl $w.id) ''
+        Add-Item "wi-child:$($w.id)" 'child' "New $($w.fields.'System.WorkItemType') $($w.id) under ticket $($parentOf[[int]$w.id]): $($w.fields.'System.Title')" (Get-WorkItemUrl $w.id $w.fields.'System.TeamProject') ''
     }
 } }
 
 # 3. Mentions in work item comments, still unanswered
 if (Test-EventEnabled 'mention') { Invoke-Section 'mention' {
-    $ids = @(Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN (@RecentMentions) AND [System.ChangedDate] >= @Today - 15 ORDER BY [System.ChangedDate] DESC" 20)
+    $ids = @(Get-WiqlIds "SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN (@RecentMentions)$(Get-ProjectScope) AND [System.ChangedDate] >= @Today - 15 ORDER BY [System.ChangedDate] DESC" 20)
+    $byId = @{}
+    foreach ($x in (Get-WorkItems $ids)) { $byId[[int]$x.id] = $x }
     foreach ($id in $ids) {
-        $c = Get-Ado "$Base/$Proj/_apis/wit/workItems/$id/comments?api-version=7.0-preview.3"
+        # The comments endpoint needs the ticket's own project.
+        $w = $byId[[int]$id]
+        if (-not $w) { continue }
+        $c = Get-Ado "$Base/$(Get-ProjectSegment $w.fields.'System.TeamProject')/_apis/wit/workItems/$id/comments?api-version=7.0-preview.3"
         $comments = @($c.comments | Sort-Object -Property id)
         # The latest comment that names me (mine included, as a reminder to myself); any later comment of mine answers it.
         $mentionIdx = -1
@@ -450,22 +497,20 @@ if (Test-EventEnabled 'mention') { Invoke-Section 'mention' {
         $answered = $false
         for ($i = $mentionIdx + 1; $i -lt $comments.Count; $i++) { if ($comments[$i].createdBy.id -eq $myId) { $answered = $true } }
         if ($answered) { continue }
-        $w = @(Get-WorkItems @($id))[0]
-        Add-Item "wi-mention:$id" 'mention' "$(if ($comments[$mentionIdx].createdBy.id -eq $myId) { 'You mentioned yourself' } else { "$($comments[$mentionIdx].createdBy.displayName) mentioned you" }) on $($w.fields.'System.WorkItemType') ${id}: $($w.fields.'System.Title')" (Get-WorkItemUrl $id) ([string]$comments[$mentionIdx].id)
+        Add-Item "wi-mention:$id" 'mention' "$(if ($comments[$mentionIdx].createdBy.id -eq $myId) { 'You mentioned yourself' } else { "$($comments[$mentionIdx].createdBy.displayName) mentioned you" }) on $($w.fields.'System.WorkItemType') ${id}: $($w.fields.'System.Title')" (Get-WorkItemUrl $id $w.fields.'System.TeamProject') ([string]$comments[$mentionIdx].id)
     }
 } }
 
 # 4. My PRs: replies, failing builds and merge conflicts
 $myPrs = @()
 if ((Test-EventEnabled 'prReplies') -or (Test-EventEnabled 'failedBuild') -or (Test-EventEnabled 'mergeConflict')) { Invoke-Section 'myPrs' {
-    $r = Get-Ado "$Base/$Proj/_apis/git/pullrequests?searchCriteria.creatorId=$myId&searchCriteria.status=active&`$top=100&api-version=7.1"
-    $script:myPrs = @($r.value | Where-Object { (-not $RepoFilter) -or ($_.repository.name -eq $RepoFilter) })
+    $script:myPrs = @(Get-ActivePrs "creatorId=$myId" | Where-Object { (-not $RepoFilter) -or ($_.repository.name -eq $RepoFilter) })
 } }
 foreach ($pr in $myPrs) {
     $prId = $pr.pullRequestId
     $repoId = $pr.repository.id
-    $prApi = Get-PrApiUrl $repoId $prId
-    $prUrl = Get-PrWebUrl $repoId $prId
+    $prApi = Get-PrApiUrl $repoId $prId $pr.repository.project.name
+    $prUrl = Get-PrWebUrl $repoId $prId $pr.repository.project.name
     if (Test-EventEnabled 'prReplies') { Invoke-Section "prReplies $prId" {
         $threads = @((Get-Ado "$prApi/threads?api-version=7.1").value)
         $count = 0; $maxId = 0; $who = ''
@@ -524,15 +569,14 @@ foreach ($pr in $myPrs) {
 
 # 5. PRs where I am a reviewer and have not voted
 if (Test-EventEnabled 'reviewer') { Invoke-Section 'reviewer' {
-    $r = Get-Ado "$Base/$Proj/_apis/git/pullrequests?searchCriteria.reviewerId=$myId&searchCriteria.status=active&`$top=100&api-version=7.1"
-    foreach ($pr in @($r.value)) {
+    foreach ($pr in @(Get-ActivePrs "reviewerId=$myId")) {
         if ($RepoFilter -and $pr.repository.name -ne $RepoFilter) { continue }
         if ($pr.createdBy.id -eq $myId) { continue }
         $me = $pr.reviewers | Where-Object { $_.id -eq $myId } | Select-Object -First 1
         if (-not $me -or $me.vote -ne 0) { continue }
         $prId = $pr.pullRequestId
         $repoId = $pr.repository.id
-        $prApi = Get-PrApiUrl $repoId $prId
+        $prApi = Get-PrApiUrl $repoId $prId $pr.repository.project.name
         $threads = @((Get-Ado "$prApi/threads?api-version=7.1").value)
         $myDates = @()
         $unanswered = 0
@@ -557,7 +601,7 @@ if (Test-EventEnabled 'reviewer') { Invoke-Section 'reviewer' {
             $rev = [string]$lastIter.id
         }
         $verb = if ($myDates.Count -gt 0) { 'Re-review' } else { 'Review' }
-        Add-Item "pr-review:$prId" 'review' "$verb PR !${prId} from $($pr.createdBy.displayName): $($pr.title)" (Get-PrWebUrl $repoId $prId) $rev
+        Add-Item "pr-review:$prId" 'review' "$verb PR !${prId} from $($pr.createdBy.displayName): $($pr.title)" (Get-PrWebUrl $repoId $prId $pr.repository.project.name) $rev
     }
 } }
 
