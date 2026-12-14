@@ -95,6 +95,7 @@ Everything personal lives outside the plugin, so plugin updates never overwrite 
 - `%USERPROFILE%\.claude\todo-pane\watch.log` - what the last runs did.
 - Task Scheduler, job `TodoPaneAdoWatch` - or use the pane's ⏻ Turn off button.
 - Skill `update-todo` (in `skills/`) - ships with the plugin; teaches Claude to edit `tasks.json` for you ("mark ticket 12345 done in my todo"). Nothing to configure.
+- Plugin Settings tab (Settings → Plugins → To-Do List → Settings) - in the desktop app the pane's ⚙ Settings button opens this tab (elsewhere it opens `alerts.json`). It shows the common `alerts.json` values as fields: sync interval, look-back days, keep-resolved days, New-tag hours, repository, projects, one switch per alert type, quiet hours, ignored work item types and numbers, done states, tester state and field. A field you fill in or change is written into `alerts.json` at the next session start or option change and applied at once; an empty field leaves the file's value alone, so hand edits of `alerts.json` stay until you change the same field in the tab. Type `none` (or `all` for repository and projects) to clear a value. `organization` and `roles` stay in `alerts.json` only.
 - Plugin option `playbookPath` - optional markdown file with your own wording for the opening prompts. See `rules/playbook.example.md`.
 
 Other files in the same folder, written by the plugin and the job (no need to edit them):

@@ -1,7 +1,7 @@
 {
   "name": "todo-pane",
   "displayName": "To-Do List with Azure DevOps Sync",
-  "version": "0.6.2",
+  "version": "0.7.4",
   "description": "A to-do list that opens beside your Claude chat (/todo). Add, tick off and reorder tasks, and press Start to drop a ready-made opening prompt into the chat box. Optionally keeps itself up to date from Azure DevOps (read-only, Windows): your assigned tickets, mentions, PR replies, review requests, failing builds and merge conflicts become tasks, with a notification.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -9,6 +9,106 @@
       "type": "string",
       "title": "Personal playbook file",
       "description": "Optional path to your own playbook (a markdown file) that maps task types to your skills and house rules. Leave empty to use only the generic rules."
+    },
+    "intervalMinutes": {
+      "type": "number",
+      "title": "Sync every (minutes)",
+      "description": "How often Auto-sync checks Azure DevOps, 1 to 1439. Leave empty to keep the value in alerts.json."
+    },
+    "windowDays": {
+      "type": "number",
+      "title": "Look back (days)",
+      "description": "How far back tickets and PRs count. Leave empty to keep the value in alerts.json."
+    },
+    "keepResolvedDays": {
+      "type": "number",
+      "title": "Keep resolved tasks (days)",
+      "description": "Days a task the watcher closed stays listed as resolved; 0 removes it at the next sync."
+    },
+    "newTaskHours": {
+      "type": "number",
+      "title": "Show \"New\" tag (hours)",
+      "description": "How long a new task shows the New tag; 0 turns the tag off."
+    },
+    "repository": {
+      "type": "string",
+      "title": "Repository",
+      "description": "Only watch PRs in this repository. Type all to watch every repository. Leave empty to keep alerts.json."
+    },
+    "projects": {
+      "type": "string",
+      "title": "Projects",
+      "description": "Comma-separated project names to watch. Type all for the whole organization. Leave empty to keep alerts.json."
+    },
+    "alertAssigned": {
+      "type": "boolean",
+      "title": "Alert: assigned to me",
+      "description": "A ticket is assigned to you."
+    },
+    "alertPrReplies": {
+      "type": "boolean",
+      "title": "Alert: replies on my PRs",
+      "description": "Someone replied on a PR you opened."
+    },
+    "alertReviewer": {
+      "type": "boolean",
+      "title": "Alert: review requests",
+      "description": "A PR is waiting for your review."
+    },
+    "alertFailedBuild": {
+      "type": "boolean",
+      "title": "Alert: failing builds",
+      "description": "A build failed on your PR."
+    },
+    "alertMergeConflict": {
+      "type": "boolean",
+      "title": "Alert: merge conflicts",
+      "description": "Your PR has a merge conflict."
+    },
+    "alertMention": {
+      "type": "boolean",
+      "title": "Alert: @mentions",
+      "description": "You were @mentioned on a ticket."
+    },
+    "alertChildItems": {
+      "type": "boolean",
+      "title": "Alert: new child items",
+      "description": "A new task or bug appeared under one of your tickets."
+    },
+    "alertTester": {
+      "type": "boolean",
+      "title": "Alert: ready to test",
+      "description": "A ticket reached the tester state and you are the Tester."
+    },
+    "quietHours": {
+      "type": "string",
+      "title": "Quiet hours",
+      "description": "No notifications in this window, for example 22:00-07:00 (the list still updates). Type none to turn off. Leave empty to keep alerts.json."
+    },
+    "excludeTypes": {
+      "type": "string",
+      "title": "Ignored work item types",
+      "description": "Comma-separated types never listed or alerted on, for example Epic, Feature. Type none to list every type."
+    },
+    "ignoreIds": {
+      "type": "string",
+      "title": "Ignored ticket / PR numbers",
+      "description": "Comma-separated numbers to never alert on. Type none to clear."
+    },
+    "doneStates": {
+      "type": "string",
+      "title": "Done states",
+      "description": "Comma-separated states that count as finished, for example Closed, Done, Removed, Resolved, Completed."
+    },
+    "testerState": {
+      "type": "string",
+      "title": "Ready-to-test state",
+      "description": "The state that means a ticket is ready for you to test, for example Resolved."
+    },
+    "testerField": {
+      "type": "string",
+      "title": "Tester field",
+      "description": "Work item field that holds the tester, for example Custom.Tester."
     }
   },
   "repository": "https://github.com/BrunoAlvesLS/TODO-Plugin-for-Claude",

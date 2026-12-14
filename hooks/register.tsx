@@ -3,6 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { Alerts, Dismissed, Inbox, Source, Task } from '../types'
 import { buildJobXml } from './core/job'
+import { PLUGIN_SETTINGS_URL, settingsOpenCommand } from './core/settings'
 import { canonical, nextId } from './core/tasks'
 import {
   DAY_MS,
@@ -752,6 +753,205 @@ const adoApplySettings = async ($: Ctx) => {
   }
 }
 
+/* ------------------------------------------------- plugin Settings tab -> alerts.json */
+
+const csv = (v: unknown): string[] =>
+  String(v)
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean)
+const isNone = (v: unknown) => /^(none|off|clear)$/i.test(String(v).trim())
+
+/** One Settings-tab field written into alerts.json; `apply` returns an error text, or undefined when it took. */
+type OptionSpec = {
+  opt: string
+  kind: 'number' | 'boolean' | 'string'
+  apply: (s: any, v: any) => string | undefined
+  /** The value alerts.json holds now, in the field's own type; undefined when there is nothing worth showing. */
+  read: (s: any) => string | number | boolean | undefined
+}
+
+/**
+ * A Settings-tab value in the field's own type, or undefined when the field is unfilled. Blank fields arrive as ""
+ * whatever their type, and values typed into settings.json by hand may be strings ("7", "false").
+ */
+const coerceOption = (kind: OptionSpec['kind'], v: unknown): { value?: string | number | boolean; error?: string } => {
+  if (v === undefined || v === null) return {}
+  if (typeof v === 'string' && v.trim() === '') return {}
+  if (kind === 'number') {
+    const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim()) : NaN
+    return Number.isFinite(n) ? { value: n } : { error: 'must be a number' }
+  }
+  if (kind === 'boolean') {
+    if (typeof v === 'boolean') return { value: v }
+    const t = String(v).trim().toLowerCase()
+    if (t === 'true') return { value: true }
+    if (t === 'false') return { value: false }
+    return { error: 'must be true or false' }
+  }
+  return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? { value: String(v) } : { error: 'must be text' }
+}
+
+const intField =
+  (opt: string, key: string, min: number, max: number, fallback?: number): OptionSpec => ({
+    opt,
+    kind: 'number',
+    apply: (s, v) => {
+      const n = Math.floor(Number(v))
+      if (!(n >= min && n <= max)) return `${opt} must be a whole number from ${min} to ${max}`
+      s[key] = n
+    },
+    read: s => (s[key] !== undefined && s[key] !== null && s[key] !== '' && Number.isFinite(Number(s[key])) ? Number(s[key]) : fallback),
+  })
+const textField = (opt: string, key: string, fallback?: string): OptionSpec => ({
+  opt,
+  kind: 'string',
+  apply: (s, v) => {
+    s[key] = String(v).trim()
+  },
+  read: s => String(s[key] ?? '').trim() || fallback,
+})
+const listField = (opt: string, key: string, numeric = false, whenEmpty?: string): OptionSpec => ({
+  opt,
+  kind: 'string',
+  apply: (s, v) => {
+    const list = isNone(v) ? [] : csv(v)
+    if (numeric && list.some(x => !/^\d+$/.test(x))) return `${opt} must be ticket or PR numbers separated by commas`
+    s[key] = numeric ? list.map(Number) : list
+  },
+  read: s => (Array.isArray(s[key]) ? (s[key].length ? s[key].join(', ') : whenEmpty) : undefined),
+})
+const eventField = (opt: string, event: string): OptionSpec => ({
+  opt,
+  kind: 'boolean',
+  apply: (s, v) => {
+    s.events = { ...(s.events ?? {}), [event]: v === true }
+  },
+  read: s => s.events?.[event] !== false,
+})
+
+const OPTION_SPECS: OptionSpec[] = [
+  intField('intervalMinutes', 'intervalMinutes', 1, 1439, DEFAULT_INTERVAL_MINUTES),
+  intField('windowDays', 'windowDays', 1, 3650, 30),
+  intField('keepResolvedDays', 'keepResolvedDays', 0, 3650),
+  intField('newTaskHours', 'newTaskHours', 0, 8760),
+  {
+    opt: 'repository',
+    kind: 'string',
+    apply: (s, v) => {
+      s.repository = /^(all|none)$/i.test(String(v).trim()) ? '' : String(v).trim()
+    },
+    read: s => String(s.repository ?? '').trim() || 'all',
+  },
+  {
+    opt: 'projects',
+    kind: 'string',
+    apply: (s, v) => {
+      if (/^(all|none)$/i.test(String(v).trim())) delete s.projects
+      else s.projects = csv(v)
+    },
+    read: s => (Array.isArray(s.projects) && s.projects.length ? s.projects.join(', ') : 'all'),
+  },
+  {
+    opt: 'quietHours',
+    kind: 'string',
+    apply: (s, v) => {
+      if (isNone(v)) return void delete s.quietHours
+      if (!/^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/.test(String(v).trim())) return 'quietHours must look like 22:00-07:00'
+      s.quietHours = String(v).trim()
+    },
+    read: s => String(s.quietHours ?? '').trim() || 'none',
+  },
+  listField('excludeTypes', 'excludeTypes', false, 'none'),
+  listField('ignoreIds', 'ignoreIds', true),
+  listField('doneStates', 'doneStates'),
+  textField('testerState', 'testerState', 'Resolved'),
+  textField('testerField', 'testerField', 'Custom.Tester'),
+  eventField('alertAssigned', 'assigned'),
+  eventField('alertPrReplies', 'prReplies'),
+  eventField('alertReviewer', 'reviewer'),
+  eventField('alertFailedBuild', 'failedBuild'),
+  eventField('alertMergeConflict', 'mergeConflict'),
+  eventField('alertMention', 'mention'),
+  eventField('alertChildItems', 'childItems'),
+  eventField('alertTester', 'tester'),
+]
+
+/**
+ * The plugin's Settings tab feeds alerts.json. A field that is filled in and differs from what was last applied
+ * from this tab is written into alerts.json (the file watcher then applies it at once); a blank field leaves the
+ * file's value alone, so hand edits of alerts.json survive until the same field is changed in the tab again.
+ * Does nothing until alerts.json exists (Auto-sync set up); the first load afterwards applies everything filled in.
+ * The tab cannot be pre-filled from here (the host offers no plugin config rows to set outside interactive
+ * sessions); scripts/prefill-settings-options.ps1 prints the current alerts.json as Settings-tab options instead.
+ */
+const applySettingsTab = async ($: Ctx, options: Record<string, unknown> | undefined) => {
+  const log: string[] = [`${new Date().toISOString()} applySettingsTab`]
+  const errors: string[] = []
+  try {
+    const path = await dataFile($, ado.settingsFile)
+    const settings = await readJson($, path)
+    if (!settings || typeof settings !== 'object') {
+      log.push('alerts.json missing or invalid, nothing applied')
+      return
+    }
+    const prev = ((await $.store.get('settingsTabApplied')) as Record<string, unknown> | undefined) ?? {}
+    const next: Record<string, unknown> = { ...prev }
+    const before = JSON.stringify(settings)
+    log.push(`options seen: ${Object.keys(options ?? {}).join(', ') || '(none)'}`)
+    for (const spec of OPTION_SPECS) {
+      const { value, error } = coerceOption(spec.kind, options?.[spec.opt])
+      if (error) {
+        errors.push(`${spec.opt} ${error}`)
+        continue
+      }
+      if (value === undefined) {
+        // Blank field: alerts.json keeps its value; forget the last applied one so re-entering it applies again.
+        delete next[spec.opt]
+        continue
+      }
+      if (prev[spec.opt] === value) continue
+      let err: string | undefined
+      try {
+        err = spec.apply(settings, value)
+      } catch (e) {
+        err = `${spec.opt}: ${(e as Error)?.message ?? e}`
+      }
+      if (err) errors.push(err)
+      else {
+        next[spec.opt] = value
+        log.push(`${spec.opt} = ${JSON.stringify(value)}`)
+      }
+    }
+    if (JSON.stringify(settings) !== before) {
+      await $.fs.write(path, `${JSON.stringify(settings, null, 2)}\n`)
+      log.push('alerts.json written')
+    }
+    await $.store.set('settingsTabApplied', next)
+  } catch (e) {
+    log.push(`failed: ${(e as Error)?.message ?? e}`)
+  } finally {
+    if (errors.length) log.push(`errors: ${errors.join('; ')}`)
+    await writeDiag($, log)
+    if (errors.length) $.ui.toast(`Settings tab: ${errors.join('; ')}`.slice(0, 200))
+  }
+}
+
+/** Diagnostics: settings-tab.log in the data folder, plus a boot.txt line and a store copy. Never throws. */
+const writeDiag = async ($: Ctx, log: string[]) => {
+  try {
+    await $.store.set('diagLog', log.join(' | '))
+  } catch {}
+  try {
+    await $.fs.write(await dataFile($, 'settings-tab.log'), `${log.join('\n')}\n`)
+  } catch (e) {
+    try {
+      await $.store.set('diagLogWriteError', String((e as Error)?.message ?? e))
+    } catch {}
+  }
+  await bootLog($, `applySettingsTab: ${log.slice(1).join(' ; ')}`)
+}
+
 /** `target` is the organization ("organization/project" is accepted, the project part is ignored); ignored when alerts.json already exists. */
 const adoSetup = async ($: Ctx, target: string) => {
   const note = (text: string) => setAlerts($, a => ({ ...a, busy: false, note: text }))
@@ -939,6 +1139,18 @@ const runOp = async ($: Ctx, msg: ListMessage, options: Record<string, unknown>)
 
 /* ------------------------------------------------------------ register */
 
+const BOOT_LOG_LINES = 200
+
+/** Appends one line to boot.txt in the data folder, keeping the last BOOT_LOG_LINES lines. Never throws. */
+const bootLog = async ($: Ctx, text: string) => {
+  try {
+    const path = await dataFile($, 'boot.txt')
+    const line = `${new Date().toISOString()} ${text}`.replace(/[\r\n]+/g, ' ').slice(0, 900)
+    const old = (await readText($, path)).split('\n').filter(Boolean)
+    await $.fs.write(path, `${[...old, line].slice(-BOOT_LOG_LINES).join('\n')}\n`)
+  } catch {}
+}
+
 const openPane = async ($: Ctx) => {
   await $.ui.open({ id: PANE, title: PANE_TITLE })
   void adoApplySettings($).catch(() => {})
@@ -946,6 +1158,11 @@ const openPane = async ($: Ctx) => {
 
 export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
+    const root = String($.plugin.root ?? '')
+    try {
+      await $.store.set('loadedFrom', { root, version: '0.7.4', at: new Date().toISOString() })
+    } catch {}
+    await bootLog($, `session.start v0.7.4 root=${root}`)
     await $.command.register({
       name: 'todo',
       description: 'Open the TODO pane',
@@ -958,6 +1175,7 @@ export const register: Register = (on, options) => {
       try {
         await adoRefresh($)
         if ((await read($, alerts)).state === 'on') await adoCopyScript($)
+        await applySettingsTab($, options as Record<string, unknown> | undefined)
         await adoApplySettings($)
         await syncInbox($)
       } catch {}
@@ -1010,7 +1228,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Input, Button, Client } = $.ui.resolve(e) as any
+    const { Box, Text, Input, Button, Client, Link } = $.ui.resolve(e) as any
     const list = await read($, tasks)
     const a = await read($, alerts)
     const open = list.filter(t => !t.isDone).length
@@ -1035,12 +1253,25 @@ export const register: Register = (on, options) => {
       )
     }
 
+    const onDesktop = e.surface === 'desktop'
+    // On desktop an own-origin https link is opened inside the app as the Settings dialog, without reloading the window.
     const settingsButton = () =>
-      greyButton('alerts-file', ' ⚙ Settings ', PRIMARY_BG, () => {
-        void $.process
-          .run(['rundll32', 'shell32.dll,OpenAs_RunDLL', settingsPath])
-          .catch(() => $.ui.toast('Could not open the settings file.'))
-      })
+      onDesktop && Link ? (
+        <Link key="alerts-file" href={PLUGIN_SETTINGS_URL}>
+          <Text color="white" backgroundColor={PRIMARY_BG}>
+            {' ⚙ Settings '}
+          </Text>
+        </Link>
+      ) : (
+        greyButton('alerts-file', ' ⚙ Settings ', PRIMARY_BG, () => {
+          void $.process
+            .run(settingsOpenCommand(e.surface, settingsPath))
+            .then((r: { exitCode?: number }) => {
+              if (r?.exitCode) $.ui.toast('Could not open the settings file.')
+            })
+            .catch(() => $.ui.toast('Could not open the settings file.'))
+        })
+      )
 
     const banner = () => {
       if (a.state === 'unknown') return null
