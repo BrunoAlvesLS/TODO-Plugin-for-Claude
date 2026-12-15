@@ -698,7 +698,7 @@ const readJobIntervalMinutes = async ($: Ctx): Promise<number | undefined> => {
   }
 }
 
-/** Keeps the scheduled job's interval equal to intervalMinutes in alerts.json; only acts while Auto-sync is on. */
+/** Keeps the scheduled job's interval equal to the sync interval setting; only acts while Auto-sync is on. */
 let syncingInterval = false
 const adoSyncInterval = async ($: Ctx) => {
   if (syncingInterval) return
@@ -710,7 +710,7 @@ const adoSyncInterval = async ($: Ctx) => {
     const raw = settings.intervalMinutes
     const wanted = raw === undefined ? DEFAULT_INTERVAL_MINUTES : Math.floor(Number(raw))
     if (!(wanted >= 1 && wanted <= 1439)) {
-      $.ui.toast('intervalMinutes in alerts.json must be a whole number from 1 to 1439; the job was left unchanged.')
+      $.ui.toast('Sync interval must be a whole number from 1 to 1439; the job was left unchanged.')
       return
     }
     if ((await readJobIntervalMinutes($)) === wanted) return
@@ -762,11 +762,15 @@ const csv = (v: unknown): string[] =>
     .filter(Boolean)
 const isNone = (v: unknown) => /^(none|off|clear)$/i.test(String(v).trim())
 
-/** One Settings-tab field written into alerts.json; `apply` returns an error text, or undefined when it took. */
+/**
+ * One Settings-tab field written into alerts.json. `apply` returns an error text, or undefined when it took;
+ * `reset` puts the field's default back when the tab field is blank.
+ */
 type OptionSpec = {
   opt: string
   kind: 'number' | 'boolean' | 'string'
   apply: (s: any, v: any) => string | undefined
+  reset: (s: any) => void
   /** The value alerts.json holds now, in the field's own type; undefined when there is nothing worth showing. */
   read: (s: any) => string | number | boolean | undefined
 }
@@ -801,6 +805,10 @@ const intField =
       if (!(n >= min && n <= max)) return `${opt} must be a whole number from ${min} to ${max}`
       s[key] = n
     },
+    reset: s => {
+      if (fallback === undefined) delete s[key]
+      else s[key] = fallback
+    },
     read: s => (s[key] !== undefined && s[key] !== null && s[key] !== '' && Number.isFinite(Number(s[key])) ? Number(s[key]) : fallback),
   })
 const textField = (opt: string, key: string, fallback?: string): OptionSpec => ({
@@ -809,6 +817,7 @@ const textField = (opt: string, key: string, fallback?: string): OptionSpec => (
   apply: (s, v) => {
     s[key] = String(v).trim()
   },
+  reset: s => void delete s[key],
   read: s => String(s[key] ?? '').trim() || fallback,
 })
 const listField = (opt: string, key: string, numeric = false, whenEmpty?: string): OptionSpec => ({
@@ -819,6 +828,11 @@ const listField = (opt: string, key: string, numeric = false, whenEmpty?: string
     if (numeric && list.some(x => !/^\d+$/.test(x))) return `${opt} must be ticket or PR numbers separated by commas`
     s[key] = numeric ? list.map(Number) : list
   },
+  // Numbers to ignore default to none; the other lists fall back to the watcher's built-in defaults when removed.
+  reset: s => {
+    if (numeric) s[key] = []
+    else delete s[key]
+  },
   read: s => (Array.isArray(s[key]) ? (s[key].length ? s[key].join(', ') : whenEmpty) : undefined),
 })
 const eventField = (opt: string, event: string): OptionSpec => ({
@@ -827,6 +841,9 @@ const eventField = (opt: string, event: string): OptionSpec => ({
   apply: (s, v) => {
     s.events = { ...(s.events ?? {}), [event]: v === true }
   },
+  reset: s => {
+    s.events = { ...(s.events ?? {}), [event]: true }
+  },
   read: s => s.events?.[event] !== false,
 })
 
@@ -834,14 +851,17 @@ const OPTION_SPECS: OptionSpec[] = [
   intField('intervalMinutes', 'intervalMinutes', 1, 1439, DEFAULT_INTERVAL_MINUTES),
   intField('windowDays', 'windowDays', 1, 3650, 30),
   intField('keepResolvedDays', 'keepResolvedDays', 0, 3650),
-  intField('newTaskHours', 'newTaskHours', 0, 8760),
+  intField('newTaskHours', 'newTaskHours', 0, 8760, DEFAULT_NEW_TASK_HOURS),
   {
     opt: 'repository',
     kind: 'string',
     apply: (s, v) => {
       s.repository = /^(all|none)$/i.test(String(v).trim()) ? '' : String(v).trim()
     },
-    read: s => String(s.repository ?? '').trim() || 'all',
+    reset: s => {
+      s.repository = ''
+    },
+    read: s => String(s.repository ?? '').trim() || undefined,
   },
   {
     opt: 'projects',
@@ -850,6 +870,7 @@ const OPTION_SPECS: OptionSpec[] = [
       if (/^(all|none)$/i.test(String(v).trim())) delete s.projects
       else s.projects = csv(v)
     },
+    reset: s => void delete s.projects,
     read: s => (Array.isArray(s.projects) && s.projects.length ? s.projects.join(', ') : 'all'),
   },
   {
@@ -860,6 +881,7 @@ const OPTION_SPECS: OptionSpec[] = [
       if (!/^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/.test(String(v).trim())) return 'quietHours must look like 22:00-07:00'
       s.quietHours = String(v).trim()
     },
+    reset: s => void delete s.quietHours,
     read: s => String(s.quietHours ?? '').trim() || 'none',
   },
   listField('excludeTypes', 'excludeTypes', false, 'none'),
@@ -877,17 +899,47 @@ const OPTION_SPECS: OptionSpec[] = [
   eventField('alertTester', 'tester'),
 ]
 
+const FIELD_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/
+
 /**
- * The plugin's Settings tab feeds alerts.json. A field that is filled in and differs from what was last applied
- * from this tab is written into alerts.json (the file watcher then applies it at once); a blank field leaves the
- * file's value alone, so hand edits of alerts.json survive until the same field is changed in the tab again.
- * Does nothing until alerts.json exists (Auto-sync set up); the first load afterwards applies everything filled in.
- * The tab cannot be pre-filled from here (the host offers no plugin config rows to set outside interactive
- * sessions); scripts/prefill-settings-options.ps1 prints the current alerts.json as Settings-tab options instead.
+ * The "Ticket fields that make a ticket mine" and "Extra done states for those" tab fields become alerts.json's
+ * `roles`: one role per field, hidden in the done states plus the extra ones. No fields means no roles (the assignee
+ * alone counts). Returns an error text, or undefined when it took.
+ */
+const applyRoles = (s: any, fieldsValue: unknown, extraValue: unknown): string | undefined => {
+  const fields = isNone(fieldsValue ?? '') ? [] : csv(fieldsValue ?? '')
+  if (fields.length === 0) {
+    delete s.roles
+    return undefined
+  }
+  const bad = fields.find(f => !FIELD_NAME_PATTERN.test(f))
+  if (bad) return `roleFields: '${bad}' is not a field name such as System.AssignedTo`
+  const base: string[] = Array.isArray(s.doneStates) && s.doneStates.length ? s.doneStates : defaultSettings('').doneStates
+  const extra = isNone(extraValue ?? '') ? [] : csv(extraValue ?? '')
+  const doneStates = [...new Set([...base, ...extra])]
+  const roles: Record<string, unknown> = {}
+  for (const field of fields) {
+    let name = field === 'System.AssignedTo' ? 'assignee' : (field.split('.').pop() ?? field).toLowerCase()
+    while (roles[name]) name += '_'
+    roles[name] = extra.length ? { field, doneStates } : { field }
+  }
+  s.roles = roles
+  return undefined
+}
+
+/**
+ * The plugin's Settings tab is the only place settings are edited; alerts.json is generated from it, because the
+ * scheduled watcher reads a file. Every tab-managed value is rewritten from the tab at each session start and option
+ * change: a filled field is applied, a blank field puts its default back. Keys the tab does not manage (the
+ * organization, set up by Auto-sync) are kept. Does nothing until alerts.json exists (Auto-sync set up), or when the
+ * host hands over no options at all (that would reset everything).
+ * One migration: roles an existing alerts.json holds that the tab fields do not describe yet are kept once, with a
+ * notice saying what to enter, instead of being dropped silently.
  */
 const applySettingsTab = async ($: Ctx, options: Record<string, unknown> | undefined) => {
   const log: string[] = [`${new Date().toISOString()} applySettingsTab`]
   const errors: string[] = []
+  let notice = ''
   try {
     const path = await dataFile($, ado.settingsFile)
     const settings = await readJson($, path)
@@ -895,45 +947,50 @@ const applySettingsTab = async ($: Ctx, options: Record<string, unknown> | undef
       log.push('alerts.json missing or invalid, nothing applied')
       return
     }
-    const prev = ((await $.store.get('settingsTabApplied')) as Record<string, unknown> | undefined) ?? {}
-    const next: Record<string, unknown> = { ...prev }
-    const before = JSON.stringify(settings)
     log.push(`options seen: ${Object.keys(options ?? {}).join(', ') || '(none)'}`)
+    if (!options || Object.keys(options).length === 0) {
+      log.push('no options handed over, nothing applied')
+      return
+    }
+    const before = JSON.stringify(settings)
     for (const spec of OPTION_SPECS) {
-      const { value, error } = coerceOption(spec.kind, options?.[spec.opt])
+      const { value, error } = coerceOption(spec.kind, options[spec.opt])
       if (error) {
         errors.push(`${spec.opt} ${error}`)
         continue
       }
-      if (value === undefined) {
-        // Blank field: alerts.json keeps its value; forget the last applied one so re-entering it applies again.
-        delete next[spec.opt]
-        continue
-      }
-      if (prev[spec.opt] === value) continue
       let err: string | undefined
       try {
-        err = spec.apply(settings, value)
+        if (value === undefined) spec.reset(settings)
+        else err = spec.apply(settings, value)
       } catch (e) {
         err = `${spec.opt}: ${(e as Error)?.message ?? e}`
       }
       if (err) errors.push(err)
-      else {
-        next[spec.opt] = value
-        log.push(`${spec.opt} = ${JSON.stringify(value)}`)
-      }
     }
+    const fieldsText = String(options.roleFields ?? '').trim()
+    if (!fieldsText && settings.roles && !(await $.store.get('rolesMigrated'))) {
+      const names = Object.values(settings.roles as Record<string, any>)
+        .map(r => String(r?.field ?? '').trim())
+        .filter(Boolean)
+      notice = `Ticket roles from alerts.json are kept for now. To keep them, enter ${names.join(', ')} under "Ticket fields that make a ticket mine" in the Settings tab.`
+      log.push('roles kept (migration)')
+    } else {
+      const err = applyRoles(settings, options.roleFields, options.roleDoneStates)
+      if (err) errors.push(err)
+    }
+    await $.store.set('rolesMigrated', true)
     if (JSON.stringify(settings) !== before) {
       await $.fs.write(path, `${JSON.stringify(settings, null, 2)}\n`)
       log.push('alerts.json written')
     }
-    await $.store.set('settingsTabApplied', next)
   } catch (e) {
     log.push(`failed: ${(e as Error)?.message ?? e}`)
   } finally {
     if (errors.length) log.push(`errors: ${errors.join('; ')}`)
     await writeDiag($, log)
     if (errors.length) $.ui.toast(`Settings tab: ${errors.join('; ')}`.slice(0, 200))
+    else if (notice) $.ui.toast(notice.slice(0, 200))
   }
 }
 
@@ -1160,9 +1217,9 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const root = String($.plugin.root ?? '')
     try {
-      await $.store.set('loadedFrom', { root, version: '0.7.4', at: new Date().toISOString() })
+      await $.store.set('loadedFrom', { root, version: '0.7.6', at: new Date().toISOString() })
     } catch {}
-    await bootLog($, `session.start v0.7.4 root=${root}`)
+    await bootLog($, `session.start v0.7.6 root=${root}`)
     await $.command.register({
       name: 'todo',
       description: 'Open the TODO pane',

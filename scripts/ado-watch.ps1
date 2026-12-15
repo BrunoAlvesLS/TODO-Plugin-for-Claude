@@ -196,7 +196,15 @@ $Org = [string]$settings.organization
 # projects. The older single "project" key is no longer needed and is ignored.
 $Projects = @()
 if ($settings.projects) { $Projects = @($settings.projects | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Sort-Object -Unique) }
-$RepoFilter = [string]$settings.repository
+# Optional "Restrict to repository(s)" filter: comma-separated repository names (or Project/Repository). Empty = every repository.
+$RepoFilter = @(([string]$settings.repository) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^(all|none)$' })
+function Test-RepoWanted($pr) {
+    if ($RepoFilter.Count -eq 0) { return $true }
+    $name = [string]$pr.repository.name
+    $full = "$($pr.repository.project.name)/$name"
+    foreach ($f in $RepoFilter) { if ($f -ieq $name -or $f -ieq $full) { return $true } }
+    return $false
+}
 $WindowDays = 30
 if ($settings.windowDays) { $WindowDays = [int]$settings.windowDays }
 
@@ -504,7 +512,7 @@ if (Test-EventEnabled 'mention') { Invoke-Section 'mention' {
 # 4. My PRs: replies, failing builds and merge conflicts
 $myPrs = @()
 if ((Test-EventEnabled 'prReplies') -or (Test-EventEnabled 'failedBuild') -or (Test-EventEnabled 'mergeConflict')) { Invoke-Section 'myPrs' {
-    $script:myPrs = @(Get-ActivePrs "creatorId=$myId" | Where-Object { (-not $RepoFilter) -or ($_.repository.name -eq $RepoFilter) })
+    $script:myPrs = @(Get-ActivePrs "creatorId=$myId" | Where-Object { Test-RepoWanted $_ })
 } }
 foreach ($pr in $myPrs) {
     $prId = $pr.pullRequestId
@@ -570,7 +578,7 @@ foreach ($pr in $myPrs) {
 # 5. PRs where I am a reviewer and have not voted
 if (Test-EventEnabled 'reviewer') { Invoke-Section 'reviewer' {
     foreach ($pr in @(Get-ActivePrs "reviewerId=$myId")) {
-        if ($RepoFilter -and $pr.repository.name -ne $RepoFilter) { continue }
+        if (-not (Test-RepoWanted $pr)) { continue }
         if ($pr.createdBy.id -eq $myId) { continue }
         $me = $pr.reviewers | Where-Object { $_.id -eq $myId } | Select-Object -First 1
         if (-not $me -or $me.vote -ne 0) { continue }

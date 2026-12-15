@@ -77,7 +77,7 @@ foreach ($name in $numbers.Keys) {
 }
 
 $repository = "$($alerts['repository'])".Trim()
-$options['repository'] = if ($repository) { $repository } else { 'all' }
+if ($repository) { $options['repository'] = $repository }
 
 $projects = if ($alerts.Contains('projects')) { Join-List $alerts['projects'] } else { '' }
 $options['projects'] = if ($projects) { $projects } else { 'all' }
@@ -101,6 +101,19 @@ $testerState = "$($alerts['testerState'])".Trim()
 $options['testerState'] = if ($testerState) { $testerState } else { 'Resolved' }
 $testerField = "$($alerts['testerField'])".Trim()
 $options['testerField'] = if ($testerField) { $testerField } else { 'Custom.Tester' }
+
+# Roles: one tab field lists the identity fields; extra done states are those the roles add on top of doneStates.
+if ($alerts.Contains('roles') -and $alerts['roles']) {
+    $roleFields = @(); $roleExtra = @()
+    $topDone = if ($alerts.Contains('doneStates')) { @($alerts['doneStates']) } else { @() }
+    foreach ($name in $alerts['roles'].Keys) {
+        $role = $alerts['roles'][$name]
+        if ($role['field']) { $roleFields += [string]$role['field'] }
+        foreach ($st in @($role['doneStates'])) { if ($st -and ($topDone -notcontains $st) -and ($roleExtra -notcontains $st)) { $roleExtra += [string]$st } }
+    }
+    if ($roleFields.Count) { $options['roleFields'] = ($roleFields -join ', ') }
+    if ($roleExtra.Count) { $options['roleDoneStates'] = ($roleExtra -join ', ') }
+}
 
 $events = [ordered]@{
     alertAssigned      = 'assigned'

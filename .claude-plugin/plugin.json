@@ -1,7 +1,7 @@
 {
   "name": "todo-pane",
   "displayName": "To-Do List with Azure DevOps Sync",
-  "version": "0.7.4",
+  "version": "0.7.6",
   "description": "A to-do list that opens beside your Claude chat (/todo). Add, tick off and reorder tasks, and press Start to drop a ready-made opening prompt into the chat box. Optionally keeps itself up to date from Azure DevOps (read-only, Windows): your assigned tickets, mentions, PR replies, review requests, failing builds and merge conflicts become tasks, with a notification.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -13,12 +13,12 @@
     "intervalMinutes": {
       "type": "number",
       "title": "Sync every (minutes)",
-      "description": "How often Auto-sync checks Azure DevOps, 1 to 1439. Leave empty to keep the value in alerts.json."
+      "description": "How often Auto-sync checks Azure DevOps, 1 to 1439 minutes. Leave empty for the default (10)."
     },
     "windowDays": {
       "type": "number",
       "title": "Look back (days)",
-      "description": "How far back tickets and PRs count. Leave empty to keep the value in alerts.json."
+      "description": "How far back tickets and PRs count, in days. Leave empty for the default (30)."
     },
     "keepResolvedDays": {
       "type": "number",
@@ -32,13 +32,13 @@
     },
     "repository": {
       "type": "string",
-      "title": "Repository",
-      "description": "Only watch PRs in this repository. Type all to watch every repository. Leave empty to keep alerts.json."
+      "title": "Restrict to repository(s)",
+      "description": "Optional filter: comma-separated repository names (or Project/Repository) to watch PRs in. Leave empty to watch every repository."
     },
     "projects": {
       "type": "string",
       "title": "Projects",
-      "description": "Comma-separated project names to watch. Type all for the whole organization. Leave empty to keep alerts.json."
+      "description": "Optional filter: comma-separated project names to watch. Leave empty or type all to watch the whole organization."
     },
     "alertAssigned": {
       "type": "boolean",
@@ -83,32 +83,42 @@
     "quietHours": {
       "type": "string",
       "title": "Quiet hours",
-      "description": "No notifications in this window, for example 22:00-07:00 (the list still updates). Type none to turn off. Leave empty to keep alerts.json."
+      "description": "No notifications in this window, for example 22:00-07:00 (the list still updates). Leave empty for no quiet hours."
     },
     "excludeTypes": {
       "type": "string",
       "title": "Ignored work item types",
-      "description": "Comma-separated types never listed or alerted on, for example Epic, Feature. Type none to list every type."
+      "description": "Comma-separated types never listed or alerted on, for example Epic, Feature. Leave empty for the default (Epic, Feature); type none to list every type."
     },
     "ignoreIds": {
       "type": "string",
       "title": "Ignored ticket / PR numbers",
-      "description": "Comma-separated numbers to never alert on. Type none to clear."
+      "description": "Comma-separated numbers to never alert on. Leave empty for none."
     },
     "doneStates": {
       "type": "string",
       "title": "Done states",
-      "description": "Comma-separated states that count as finished, for example Closed, Done, Removed, Resolved, Completed."
+      "description": "Comma-separated states that count as finished. Leave empty for the default (Closed, Done, Removed, Resolved, Completed)."
     },
     "testerState": {
       "type": "string",
       "title": "Ready-to-test state",
-      "description": "The state that means a ticket is ready for you to test, for example Resolved."
+      "description": "The state that means a ticket is ready for you to test. Leave empty for the default (Resolved)."
     },
     "testerField": {
       "type": "string",
       "title": "Tester field",
-      "description": "Work item field that holds the tester, for example Custom.Tester."
+      "description": "Work item field that holds the tester. Leave empty for the default (Custom.Tester)."
+    },
+    "roleFields": {
+      "type": "string",
+      "title": "Ticket fields that make a ticket mine",
+      "description": "Optional: comma-separated work item fields, for example System.AssignedTo, Custom.Developer. A ticket where you are in any of these fields is listed. Leave empty to use Assigned To only."
+    },
+    "roleDoneStates": {
+      "type": "string",
+      "title": "Extra done states for those fields",
+      "description": "Optional: comma-separated states that also hide a ticket found through the fields above, on top of the Done states, for example Reviewing. Leave empty for none."
     }
   },
   "repository": "https://github.com/BrunoAlvesLS/TODO-Plugin-for-Claude",
