@@ -2,7 +2,7 @@ import type { Dismissed, Inbox, InboxItem, Source, Task } from '../../types'
 import { nextId } from './tasks'
 
 export const DAY_MS = 24 * 60 * 60 * 1000
-export const DEFAULT_KEEP_RESOLVED_DAYS = 3
+export const DEFAULT_KEEP_RESOLVED_DAYS = 1
 
 export const inboxItems = (inbox: Inbox): InboxItem[] =>
   Array.isArray(inbox.items) ? inbox.items : []

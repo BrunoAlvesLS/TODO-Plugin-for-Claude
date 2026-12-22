@@ -67,7 +67,7 @@ If there are no settings yet, setup looks for your organization (the git remote 
 
 ## In the list
 
-- An orange **New** tag marks an open task created in the last 24 hours. It disappears when the task is started (in progress), done, or older than a day. Tasks created before this feature existed have no creation time and never get it.
+- An orange **New** tag marks an open task created in the last 12 hours (Show "New" tag setting). It disappears when the task is started (in progress), done, or older than that. Tasks created before this feature existed have no creation time and never get it.
 - The ▾ next to the status label sets it by hand: **New** (restarts the New tag), **To do** (clears in progress, done and the New tag), **In progress** (keeps the first start time), **Done**.
 - ▶ **Start** writes the opening prompt for the task into the prompt box (see Playbook). The task becomes "in progress" and the session is named after it once you submit your next prompt. ↩ **Resume** (shown for in-progress tasks) goes back to the session it was started in.
 - ✎ edits the text, ✕ removes the task (asks first), the box on the left ticks it done or reopens it, the ⠇ grip drags it to a new position. Done tasks show "resolved".
@@ -93,7 +93,7 @@ Everything personal lives outside the plugin, so plugin updates never overwrite 
 
 - Plugin Settings tab (Settings → Plugins → To-Do List → Settings) - the only place settings are edited; in the desktop app the pane's ⚙ Settings button opens it. Every field is optional. Fields with a default show it pre-filled, so what is in effect is visible; the filters (repository, projects, quiet hours, ignored numbers, roles) start empty. Fields:
   - **Sync every (minutes)**: 1 to 1439, default 5. The plugin recreates the scheduled job when the value differs from the job's, and checks it at every session start.
-  - **Look back (days)**: default 30. **Keep resolved tasks (days)**: how long tasks closed by the watcher stay listed as "resolved", 0 removes them at the next sync. **Show "New" tag (hours)**: default 24, 0 turns the tag off.
+  - **Look back (days)**: default 30. **Keep resolved tasks (days)**: how long tasks closed by the watcher stay listed as "resolved", default 1, 0 removes them at the next sync. **Show "New" tag (hours)**: default 12, 0 turns the tag off.
   - **Restrict to repository(s)**: optional filter. Empty, the default, watches PRs in every repository; otherwise a comma-separated list of repository names, or `Project/Repository` to tell same-named repositories apart.
   - **Projects**: optional filter, comma-separated, for example `LSCentral, Update Service`. Empty or `all` watches the whole organization. Names that do not exist are ignored and logged in `watch.log`; if none exist the run does nothing. Items outside the list close by themselves like any resolved item.
   - **Alert switches**: one per alert type (assigned, PR replies, review requests, failing builds, merge conflicts, @mentions, new child items, ready to test), all on by default.
@@ -142,7 +142,7 @@ Other files in the same folder, written by the plugin and the job (no need to ed
 | `text` | Required. What the task says. |
 | `isDone` | `true` or `false`. Required on existing tasks; a new task without it is open. |
 | `inProgress`, `startedAt` | In progress: `inProgress: true` plus the start time. |
-| `createdAt` | Creation time; drives the orange **New** tag for 24 hours. Filled in for new tasks. |
+| `createdAt` | Creation time; drives the orange **New** tag for 12 hours by default. Filled in for new tasks. |
 | `closedBy`, `closedAt` | Set when done: `"user"` for a task you or the user closed, `"auto"` when the Auto-sync job closed it. Filled in for you when you set `isDone: true`; removed when you reopen. |
 | `key`, `rev`, `url` | Only on tasks Auto-sync added. Do not change them (see below). |
 | `sessionId`, `appSessionId` | The session a task was started in (for Resume). Do not change. |
@@ -152,7 +152,7 @@ Other files in the same folder, written by the plugin and the job (no need to ed
 The first task in the array is shown first.
 
 - **Add a task:** insert `{"text": "Review the release notes"}` at the start of the array. Nothing else is needed.
-- **Mark done:** set `"isDone": true` (and remove `"inProgress"` or set it to `false`). `closedBy: "user"` and `closedAt` are filled in. A done task shows as "resolved" and is removed after `keepResolvedDays` (3 by default).
+- **Mark done:** set `"isDone": true` (and remove `"inProgress"` or set it to `false`). `closedBy: "user"` and `closedAt` are filled in. A done task shows as "resolved" and is removed after `keepResolvedDays` (1 by default).
 - **Reopen / To do:** `"isDone": false`, `"inProgress": false`, and delete `startedAt`.
 - **In progress:** `"isDone": false`, `"inProgress": true`, `"startedAt": <now>` (keep an existing `startedAt`).
 - **New:** `"isDone": false`, `"inProgress": false`, `"createdAt": <now>`, delete `startedAt`.

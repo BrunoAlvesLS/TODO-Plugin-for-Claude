@@ -28,19 +28,19 @@
     },
     "keepResolvedDays": {
       "type": "number",
-      "title": "Keep resolved tasks (days) — default: 3",
-      "description": "Days a task the watcher closed stays listed as resolved; 0 removes it at the next sync. Default: 3.",
+      "title": "Keep resolved tasks (days) — default: 1",
+      "description": "Days a task the watcher closed stays listed as resolved; 0 removes it at the next sync. Default: 1.",
       "max": 3650,
       "min": 0,
-      "default": 3
+      "default": 1
     },
     "newTaskHours": {
       "type": "number",
-      "title": "Show \"New\" tag (hours) — default: 24",
-      "description": "How long a new task shows the New tag; 0 turns the tag off. Default: 24.",
+      "title": "Show \"New\" tag (hours) — default: 12",
+      "description": "How long a new task shows the New tag; 0 turns the tag off. Default: 12.",
       "max": 8760,
       "min": 0,
-      "default": 24
+      "default": 12
     },
     "repository": {
       "type": "string",

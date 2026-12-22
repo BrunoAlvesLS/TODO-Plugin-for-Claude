@@ -51,7 +51,7 @@ const IDLE: State = {
 }
 
 /** How long a task shows the New tag when the pane passes no newTaskHours setting. */
-const DEFAULT_NEW_WINDOW_MS = 24 * 60 * 60 * 1000
+const DEFAULT_NEW_WINDOW_MS = 12 * 60 * 60 * 1000
 /** A left press in the first columns of a row (the ⠇ grip) starts a drag. */
 const GRIP_COLUMNS = 4
 /** Indents the action line so it lines up with the task text. */

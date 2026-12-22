@@ -345,7 +345,7 @@ const readKeepResolvedMs = async ($: Ctx): Promise<number> => {
 }
 
 const HOUR_MS = 60 * 60 * 1000
-const DEFAULT_NEW_TASK_HOURS = 24
+const DEFAULT_NEW_TASK_HOURS = 12
 
 /** Hours a task keeps its New tag (newTaskHours in the settings file); 0 turns the tag off. */
 const readNewWindowMs = async ($: Ctx): Promise<number> => {
