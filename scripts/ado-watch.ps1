@@ -467,8 +467,12 @@ if (Test-EventEnabled 'tester') { Invoke-Section 'tester' {
 
 # 2. New child bugs/tasks under my tickets
 if (Test-EventEnabled 'childItems') { Invoke-Section 'childItems' {
+    # childParentDoneStates (optional): parent states that stop the child check; others still count,
+    # so a bug filed under a Resolved ticket of mine is listed. Without it, the role's own done states apply.
+    $childParentDone = ConvertTo-WiqlStateList $settings.childParentDoneStates
     $rel = @(Invoke-RoleQueries 'childItems' '[Source].' {
         param($Clause)
+        if ($childParentDone) { $Clause = $Clause -replace '\[Source\]\.\[System\.State\] (NOT )?IN \(.*\)$', "[Source].[System.State] NOT IN ($childParentDone)" }
         $q = "SELECT [System.Id] FROM WorkItemLinks WHERE $Clause$(Get-TypeExclusion '[Source].')$(Get-TypeExclusion '[Target].')$(Get-ProjectScope '[Source].')$(Get-ProjectScope '[Target].') AND [System.Links.LinkType] = 'System.LinkTypes.Hierarchy-Forward' AND [Target].[System.State] NOT IN ($DoneStates) AND [Target].[System.CreatedDate] >= @Today - $WindowDays MODE (MustContain)"
         (Invoke-Wiql $q).workItemRelations | Where-Object { $_.source -and $_.target }
     })
