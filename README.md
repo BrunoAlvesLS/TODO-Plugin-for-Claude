@@ -56,7 +56,7 @@ On first open the pane offers to set up Auto-sync. Setup does this, after you pr
 
 1. Writes `alerts.json` with default settings if it does not exist yet, and copies `scripts/ado-watch.ps1` to `%USERPROFILE%\.claude\todo-pane\ado-watch.ps1` (the plugin refreshes this copy at every session start while Auto-sync is on, and before every ↻ refresh).
 2. Checks that your `az login` works (the script signs in with your own Azure CLI session, nothing is stored).
-3. Creates a per-user scheduled job named `TodoPaneAdoWatch` that runs every `intervalMinutes` (10 by default). The job is imported from an XML definition (`hooks/core/job.ts`) so it also runs on battery power and runs a missed run after sleep or shutdown; plain `schtasks /Create` flags would block it on battery.
+3. Creates a per-user scheduled job named `TodoPaneAdoWatch` that runs every `intervalMinutes` (5 by default). The job is imported from an XML definition (`hooks/core/job.ts`) so it also runs on battery power and runs a missed run after sleep or shutdown; plain `schtasks /Create` flags would block it on battery.
 4. Runs once to take a baseline (existing items do not flood the list) and sends a test notification.
 
 Requirements: the [Azure CLI](https://aka.ms/installazurecliwindows) installed and signed in with `az login` using an account that can see your organization's projects. If `az` is missing or signed out, setup stops with a message saying which. Once running, if the sign-in expires, Auto-sync pauses, one "TODO alerts paused" notification appears (at most every 12 hours) and it resumes by itself after `az login`. If `az` is not on your PATH, add `"az": "C:\\path\\to\\az.cmd"` to `alerts.json`.
@@ -64,6 +64,20 @@ Requirements: the [Azure CLI](https://aka.ms/installazurecliwindows) installed a
 The job is read only: it never writes to Azure DevOps. It writes `inbox.json` next to the settings file; the pane reads it every minute and turns each item into a task with a link to its source.
 
 If there are no settings yet, setup looks for your organization (the git remote of the open folder first, then your Azure DevOps account) and offers it as a button; you can also type the organization name. No project is needed: tickets, mentions and PRs are read across the whole organization, so work in any project shows up. To watch only some projects, add a `projects` list to `alerts.json` later (see below). The ↻ refresh button next to the pane title runs the check right now. Tasks that came from Azure DevOps get an "↗ Open" button that opens the source (ticket, or the PR for build failures) in your browser.
+
+### Several organizations
+
+`organization` in `alerts.json` is the primary organization. To watch more, add an `organizations` list by hand (a setup screen for it comes later; the Settings tab keeps keys it does not manage):
+
+```json
+{ "organization": "contoso", "organizations": ["fabrikam", "northwind"] }
+```
+
+- The primary organization comes first, then the listed ones; names are trimmed, duplicates (any letter case) and blanks are skipped.
+- There is one set of settings for all of them: every Settings-tab value (interval, look back, alert switches, ignored types, done states, tester state and field, roles, ignored numbers, quiet hours, projects, repository filter, parent states for the child check) applies to every organization alike. The `organizations` list is the only per-organization input. The project and repository filters are the same lists in each organization; an organization that has none of the listed projects is skipped for that run with a line in `watch.log`, and its tasks stay as they were.
+- Task keys of the primary organization are unchanged (`wi-assigned:12345`). Other organizations get the organization, in lower case, before the number: `wi-assigned:fabrikam:12345`, `pr-review:fabrikam:678`. Their task titles start with `[fabrikam] `.
+- Each organization is read on its own with the one `az login`. If one fails (sign-in, network, a web page instead of data), the others still update; the failed organization's tasks are kept as they were and nothing of it closes or alerts. A failure in the primary organization still marks the run incomplete, so nothing closes, as before.
+- A newly added organization starts with a baseline: what is already open there is not turned into tasks or alerts, only what appears afterwards.
 
 ## In the list
 
@@ -95,14 +109,16 @@ Everything personal lives outside the plugin, so plugin updates never overwrite 
   - **Sync every (minutes)**: 1 to 1439, default 5. The plugin recreates the scheduled job when the value differs from the job's, and checks it at every session start.
   - **Look back (days)**: default 30. **Keep resolved tasks (days)**: how long tasks closed by the watcher stay listed as "resolved", default 1, 0 removes them at the next sync. **Show "New" tag (hours)**: default 12, 0 turns the tag off.
   - **Restrict to repository(s)**: optional filter. Empty, the default, watches PRs in every repository; otherwise a comma-separated list of repository names, or `Project/Repository` to tell same-named repositories apart.
-  - **Projects**: optional filter, comma-separated, for example `LSCentral, Update Service`. Empty or `all` watches the whole organization. Names that do not exist are ignored and logged in `watch.log`; if none exist the run does nothing. Items outside the list close by themselves like any resolved item.
+  - **Projects**: optional filter, comma-separated, for example `LSCentral, Update Service`. Empty or `all` watches the whole organization. Names that do not exist are ignored and logged in `watch.log`; if none exist the run does nothing (with several organizations: that organization is skipped for the run, see "Several organizations"). Items outside the list close by themselves like any resolved item.
   - **Alert switches**: one per alert type (assigned, PR replies, review requests, failing builds, merge conflicts, @mentions, new child items, ready to test), all on by default.
   - **Quiet hours**: like `22:00-07:00`: no notification, the list still updates. Empty means none.
   - **Ignored work item types**: never listed or alerted on, as the parent or the child; default `Epic, Feature`, `none` lists every type. **Ignored ticket / PR numbers**: never alerted on.
   - **Done states**: states that count as finished, default `Closed, Done, Removed, Resolved, Completed`. **Ready-to-test state** (default `Resolved`) and **Tester field** (default `Custom.Tester`).
+  - **Parent states that stop the child check**: default `Closed, Done, Removed, Completed`. A new bug or task under one of your tickets is listed unless the parent is in one of these states, so children of a Resolved (ready-to-test) ticket count. Empty puts the default back (the done states minus the ready-to-test state).
   - **Ticket fields that make a ticket mine** and **Extra done states for those fields**: optional. List identity fields, for example `System.AssignedTo, Custom.Developer`, and a ticket where you are in any of them is listed for the assigned task and for new children under your tickets; the extra states (for example `Reviewing`) hide it on top of the done states. Empty means Assigned To only. When you list fields, include `System.AssignedTo` or assigned-only tickets disappear. A field that does not exist or is not an identity field is skipped and logged in `watch.log`. Being a reviewer is not a role: PRs where you are a reviewer already get their own `pr-review` task.
   - A change is applied at the next session start or option change, and the check runs at once.
-- `%USERPROFILE%\.claude\todo-pane\alerts.json` - generated from the Settings tab because the scheduled job reads a file; do not edit it, edits to settings the tab manages are overwritten. It also holds the `organization`, which setup fills in.
+  - On upgrade, blank Settings fields are filled with their defaults once (per plugin version, by `scripts/fill-settings-defaults.ps1`, which backs up `settings.json` to `settings.json.bak` first). Filled-in values are never changed. The filled values show from the next session.
+- `%USERPROFILE%\.claude\todo-pane\alerts.json` - generated from the Settings tab because the scheduled job reads a file; do not edit it, edits to settings the tab manages are overwritten. It also holds the `organization`, which setup fills in, and the optional `organizations` list, which you add by hand (see "Several organizations").
 - `%USERPROFILE%\.claude\todo-pane\watch.log` - what the last runs did.
 - Task Scheduler, job `TodoPaneAdoWatch` - or use the pane's ⏻ Turn off button.
 - Skill `update-todo` (in `skills/`) - ships with the plugin; teaches Claude to edit `tasks.json` for you ("mark ticket 12345 done in my todo"). Nothing to configure.
@@ -162,7 +178,7 @@ The first task in the array is shown first.
 
 ### Finding the right task
 
-Tasks Auto-sync added have a `key` that starts with the kind of event and ends with the ticket or PR number: `wi-assigned:12345` (assigned to you), `wi-mention:12345` (you were mentioned), `wi-tester:12345` (you are the tester), `wi-child:…` (new child item), `pr-reply:67890` (replies on your PR), `pr-review:…` (you are a reviewer), `pr-build:…` (failing build). The same ticket can have several tasks (assigned and mentioned, for example). Match on the number in `key` or `text`. If more than one fits and the user did not say which, ask, or change all of them only when they asked for the whole ticket.
+Tasks Auto-sync added have a `key` that starts with the kind of event and ends with the ticket or PR number: `wi-assigned:12345` (assigned to you), `wi-mention:12345` (you were mentioned), `wi-tester:12345` (you are the tester), `wi-child:…` (new child item), `pr-reply:67890` (replies on your PR), `pr-review:…` (you are a reviewer), `pr-build:…` (failing build). Tasks from an additional organization have the organization in lower case before the number, `wi-assigned:fabrikam:12345`, and a `[fabrikam] ` title prefix. The same ticket can have several tasks (assigned and mentioned, for example). Match on the number in `key` or `text`. If more than one fits and the user did not say which, ask, or change all of them only when they asked for the whole ticket.
 
 Auto-sync tasks close and reopen by themselves when the source changes (see the table above). A task that was closed by hand stays closed until its source has new activity.
 
@@ -182,6 +198,8 @@ hooks/core/reconcile.ts        pure: turns a source's inbox into task changes (a
 hooks/integrations/ado.ts      the Azure DevOps source: file names, job name, which task keys it owns
 hooks/integrations/index.ts    SOURCES, the list of sources the pane reads
 scripts/ado-watch.ps1          the Azure DevOps watcher (read-only)
+scripts/ado-watch.selfcheck.ps1  offline check of the watcher's multi-organization handling (mocked Azure DevOps, temp folder)
+scripts/fill-settings-defaults.ps1  fills blank Settings-tab fields with their defaults, once per plugin version
 ```
 
 The inbox file is `{ "complete": true, "items": [ { "key", "title", "url", "rev", "baseline?" } ] }`. `complete: true` means `items` is everything currently open, so a task of that source that is missing gets closed. To add a source:

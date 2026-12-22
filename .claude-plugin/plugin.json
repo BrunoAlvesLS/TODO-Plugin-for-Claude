@@ -1,7 +1,7 @@
 {
   "name": "todo-pane",
   "displayName": "To-Do List with Azure DevOps Sync",
-  "version": "0.7.7",
+  "version": "0.8.0",
   "description": "A to-do list that opens beside your Claude chat (/todo). Add, tick off and reorder tasks, and press Start to drop a ready-made opening prompt into the chat box. Optionally keeps itself up to date from Azure DevOps (read-only, Windows): your assigned tickets, mentions, PR replies, review requests, failing builds and merge conflicts become tasks, with a notification.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -93,6 +93,12 @@
       "title": "Alert: new child items — default: on",
       "description": "A new task or bug appeared under one of your tickets.",
       "default": true
+    },
+    "childParentDoneStates": {
+      "type": "string",
+      "title": "Parent states that stop the child check — default: Closed, Done, Removed, Completed",
+      "description": "Comma-separated. A new bug or task under one of your tickets is listed unless the parent ticket is in one of these states, so children of Resolved (ready-to-test) tickets still count. Leave empty for the default: the Done states minus the Ready-to-test state.",
+      "default": "Closed, Done, Removed, Completed"
     },
     "alertTester": {
       "type": "boolean",

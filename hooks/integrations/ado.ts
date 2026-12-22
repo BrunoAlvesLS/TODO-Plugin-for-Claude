@@ -10,7 +10,9 @@ export const ado: Source = {
   jobName: 'TodoPaneAdoWatch',
   owns: /^(wi|pr)-[a-z]+:/,
   // A child item that gets assigned to me is the same work item: keep its task (tester and mention are other jobs).
-  sameItem: /^wi-(?:assigned|child):(\d+)$/,
+  // Group 1 is "org:id" for an additional organization and "id" for the primary one, so an equal number in
+  // another organization is never the same item.
+  sameItem: /^wi-(?:assigned|child):((?:[^:]+:)?\d+)$/,
   // A failing build must come back while it is still red, even if the user ticked it off.
   keepOnUserExpire: /^pr-build:/,
 }

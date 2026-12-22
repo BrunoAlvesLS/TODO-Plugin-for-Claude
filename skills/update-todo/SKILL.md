@@ -24,7 +24,7 @@ This changes the local list only. It never touches Azure DevOps: marking a ticke
 
 ## 3. Find the right task
 
-Match by ticket or PR number in `text` or `key`. Auto-sync tasks have a `key` like `wi-assigned:12345` (assigned to the user), `wi-mention:12345` (mentioned), `wi-tester:12345` (user is the tester), `wi-child:...`, `pr-reply:67890` (replies on their PR), `pr-review:...` (they review it), `pr-build:...` (failing build). One ticket can have several tasks. If more than one fits and the user did not say which, ask; change all of them only when they asked for the whole ticket.
+Match by ticket or PR number in `text` or `key`. Auto-sync tasks have a `key` like `wi-assigned:12345` (assigned to the user), `wi-mention:12345` (mentioned), `wi-tester:12345` (user is the tester), `wi-child:...`, `pr-reply:67890` (replies on their PR), `pr-review:...` (they review it), `pr-build:...` (failing build). Tasks from an additional Azure DevOps organization carry it before the number, `wi-assigned:fabrikam:12345`, and their text starts with `[fabrikam] `; match the number and, when the user names one, the organization. One ticket can have several tasks. If more than one fits and the user did not say which, ask; change all of them only when they asked for the whole ticket.
 
 ## 4. Recipes
 

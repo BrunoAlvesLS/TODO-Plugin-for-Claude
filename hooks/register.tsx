@@ -887,6 +887,7 @@ const OPTION_SPECS: OptionSpec[] = [
   listField('excludeTypes', 'excludeTypes', false, 'none'),
   listField('ignoreIds', 'ignoreIds', true),
   listField('doneStates', 'doneStates'),
+  listField('childParentDoneStates', 'childParentDoneStates'),
   textField('testerState', 'testerState', 'Resolved'),
   textField('testerField', 'testerField', 'Custom.Tester'),
   eventField('alertAssigned', 'assigned'),
@@ -1197,6 +1198,7 @@ const runOp = async ($: Ctx, msg: ListMessage, options: Record<string, unknown>)
 /* ------------------------------------------------------------ register */
 
 const BOOT_LOG_LINES = 200
+const PLUGIN_VERSION = '0.8.0'
 
 /** Appends one line to boot.txt in the data folder, keeping the last BOOT_LOG_LINES lines. Never throws. */
 const bootLog = async ($: Ctx, text: string) => {
@@ -1208,6 +1210,29 @@ const bootLog = async ($: Ctx, text: string) => {
   } catch {}
 }
 
+/**
+ * Once per plugin version: Settings-tab fields left blank (or missing) in Claude's settings.json get their plugin.json
+ * default, so an upgrade shows what is in effect. Takes effect from the next session. Fire and forget: never blocks or
+ * fails session start; the outcome goes to boot.txt.
+ */
+const fillSettingsDefaults = async ($: Ctx, root: string) => {
+  try {
+    if ((await $.store.get('defaultsFilledFor')) === PLUGIN_VERSION) return
+    const r = await $.process.run(
+      psArgs(['-File', `${root}/scripts/fill-settings-defaults.ps1`, '-PluginJson', `${root}/.claude-plugin/plugin.json`]),
+      { timeoutMs: 60_000 },
+    )
+    if (r.exitCode) {
+      await bootLog($, `fill-settings-defaults exit=${r.exitCode} ${String(r.stderr).slice(0, 300)}`)
+      return
+    }
+    await bootLog($, String(r.stdout).trim())
+    await $.store.set('defaultsFilledFor', PLUGIN_VERSION)
+  } catch (err) {
+    await bootLog($, `fill-settings-defaults failed: ${String(err)}`)
+  }
+}
+
 const openPane = async ($: Ctx) => {
   await $.ui.open({ id: PANE, title: PANE_TITLE })
   void adoApplySettings($).catch(() => {})
@@ -1217,9 +1242,9 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const root = String($.plugin.root ?? '')
     try {
-      await $.store.set('loadedFrom', { root, version: '0.7.7', at: new Date().toISOString() })
+      await $.store.set('loadedFrom', { root, version: PLUGIN_VERSION, at: new Date().toISOString() })
     } catch {}
-    await bootLog($, `session.start v0.7.6 root=${root}`)
+    await bootLog($, `session.start v${PLUGIN_VERSION} root=${root}`)
     await $.command.register({
       name: 'todo',
       description: 'Open the TODO pane',
@@ -1237,6 +1262,7 @@ export const register: Register = (on, options) => {
         await syncInbox($)
       } catch {}
     })()
+    void fillSettingsDefaults($, root)
     $.clock.every(SYNC_MS, () => {
       void syncInbox($, { alert: true }).catch(() => {})
     })

@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Dismissed, InboxItem, Source, Task } from '../../types'
+import { ado } from '../integrations/ado'
 import { newlyCreated, reconcile } from './reconcile'
 
 const task = (id: number, key: string | undefined, extra: Partial<Task> = {}): Task => ({
@@ -48,8 +49,8 @@ const src: Source = {
   settingsFile: 's',
   scriptFile: 'f',
   jobName: 'j',
-  owns: /^(wi|pr)-[a-z]+:/,
-  sameItem: /^wi-(?:assigned|child):(\d+)$/,
+  owns: ado.owns,
+  sameItem: ado.sameItem,
 }
 const NOW = 1000
 const item = (key: string, extra: Partial<InboxItem> = {}): InboxItem => ({
@@ -149,4 +150,43 @@ test('a source without sameItem behaves as before', () => {
 
 test('a renamed key with the same id does not count as created', () => {
   expect(newlyCreated([row(7, 'wi-child:9')], [row(7, 'wi-assigned:9')])).toEqual([])
+})
+
+test('two organizations with the same number are two tasks', () => {
+  const after = run([], ['wi-assigned:9', 'wi-assigned:contoso:9'])
+  expect(after).toHaveLength(2)
+  expect(after.map(t => t.key).sort()).toEqual(['wi-assigned:9', 'wi-assigned:contoso:9'])
+})
+
+test('child becomes assigned in another organization: the same row moves over', () => {
+  const before = [row(7, 'wi-child:contoso:9', { inProgress: true })]
+  const after = run(before, ['wi-assigned:contoso:9'])
+  expect(after).toHaveLength(1)
+  expect(after[0]).toMatchObject({ id: 7, key: 'wi-assigned:contoso:9', inProgress: true })
+})
+
+test('an equal number in another organization is never taken over', () => {
+  const before = [row(7, 'wi-child:9', { inProgress: true }), row(8, 'wi-child:fabrikam:9', { inProgress: true })]
+  const after = run(before, ['wi-assigned:contoso:9'])
+  expect(after).toHaveLength(3)
+  expect(after.find(t => t.id === 7)).toMatchObject({ key: 'wi-child:9', isDone: true, closedBy: 'auto' })
+  expect(after.find(t => t.id === 8)).toMatchObject({ key: 'wi-child:fabrikam:9', isDone: true, closedBy: 'auto' })
+  expect(newlyCreated(before, after).map(t => t.key)).toEqual(['wi-assigned:contoso:9'])
+})
+
+test('an organization carried forward in a complete inbox keeps its tasks open', () => {
+  const before = [row(7, 'wi-assigned:9'), row(8, 'wi-assigned:contoso:5'), row(9, 'pr-review:contoso:12')]
+  // The watcher could not read contoso this run and copied its previous items into the inbox unchanged.
+  const after = reconcile(
+    before,
+    { complete: true, items: [item('wi-assigned:9'), item('wi-assigned:contoso:5'), item('pr-review:contoso:12', { baseline: true })] },
+    src,
+    NOW,
+  )
+  expect(after.map(t => [t.id, t.isDone])).toEqual([
+    [7, false],
+    [8, false],
+    [9, false],
+  ])
+  expect(newlyCreated(before, after)).toEqual([])
 })
