@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { Alerts, Dismissed, Inbox, Source, Task } from '../types'
 import { buildJobXml } from './core/job'
-import { PLUGIN_SETTINGS_URL, settingsOpenCommand } from './core/settings'
+import { pluginSettingsUrl, settingsOpenCommand } from './core/settings'
 import { canonical, nextId } from './core/tasks'
 import {
   DAY_MS,
@@ -1198,7 +1198,7 @@ const runOp = async ($: Ctx, msg: ListMessage, options: Record<string, unknown>)
 /* ------------------------------------------------------------ register */
 
 const BOOT_LOG_LINES = 200
-const PLUGIN_VERSION = '0.8.0'
+const PLUGIN_VERSION = '0.8.1'
 
 /** Appends one line to boot.txt in the data folder, keeping the last BOOT_LOG_LINES lines. Never throws. */
 const bootLog = async ($: Ctx, text: string) => {
@@ -1340,7 +1340,7 @@ export const register: Register = (on, options) => {
     // On desktop an own-origin https link is opened inside the app as the Settings dialog, without reloading the window.
     const settingsButton = () =>
       onDesktop && Link ? (
-        <Link key="alerts-file" href={PLUGIN_SETTINGS_URL}>
+        <Link key="alerts-file" href={pluginSettingsUrl(String($.plugin.root ?? ''))}>
           <Text color="white" backgroundColor={PRIMARY_BG}>
             {' ⚙ Settings '}
           </Text>
