@@ -91,8 +91,8 @@ Removing (✕) an Auto-sync task makes it stay gone until its source has new act
 
 Everything personal lives outside the plugin, so plugin updates never overwrite it:
 
-- Plugin Settings tab (Settings → Plugins → To-Do List → Settings) - the only place settings are edited; in the desktop app the pane's ⚙ Settings button opens it. Every field is optional and an empty field means its default, so a new install starts with no filters. Fields:
-  - **Sync every (minutes)**: 1 to 1439, default 10. The plugin recreates the scheduled job when the value differs from the job's, and checks it at every session start.
+- Plugin Settings tab (Settings → Plugins → To-Do List → Settings) - the only place settings are edited; in the desktop app the pane's ⚙ Settings button opens it. Every field is optional. Fields with a default show it pre-filled, so what is in effect is visible; the filters (repository, projects, quiet hours, ignored numbers, roles) start empty. Fields:
+  - **Sync every (minutes)**: 1 to 1439, default 5. The plugin recreates the scheduled job when the value differs from the job's, and checks it at every session start.
   - **Look back (days)**: default 30. **Keep resolved tasks (days)**: how long tasks closed by the watcher stay listed as "resolved", 0 removes them at the next sync. **Show "New" tag (hours)**: default 24, 0 turns the tag off.
   - **Restrict to repository(s)**: optional filter. Empty, the default, watches PRs in every repository; otherwise a comma-separated list of repository names, or `Project/Repository` to tell same-named repositories apart.
   - **Projects**: optional filter, comma-separated, for example `LSCentral, Update Service`. Empty or `all` watches the whole organization. Names that do not exist are ignored and logged in `watch.log`; if none exist the run does nothing. Items outside the list close by themselves like any resolved item.

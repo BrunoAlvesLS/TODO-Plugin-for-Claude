@@ -23,7 +23,7 @@ const PANE = 'todo'
 const PANE_TITLE = 'TODO'
 
 const SYNC_MS = 60_000
-const DEFAULT_INTERVAL_MINUTES = 10
+const DEFAULT_INTERVAL_MINUTES = 5
 
 const WATCH_TIMEOUT_MS = 180_000
 const LOOKUP_TIMEOUT_MS = 60_000
@@ -1217,7 +1217,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const root = String($.plugin.root ?? '')
     try {
-      await $.store.set('loadedFrom', { root, version: '0.7.6', at: new Date().toISOString() })
+      await $.store.set('loadedFrom', { root, version: '0.7.7', at: new Date().toISOString() })
     } catch {}
     await bootLog($, `session.start v0.7.6 root=${root}`)
     await $.command.register({

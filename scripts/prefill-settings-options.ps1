@@ -65,7 +65,7 @@ if ($SettingsPath -and (Test-Path -LiteralPath $SettingsPath)) {
 }
 
 # Numbers; the fallbacks are the pane's own defaults when alerts.json has no value.
-$numbers = [ordered]@{ intervalMinutes = 10; windowDays = 30; keepResolvedDays = $null; newTaskHours = $null }
+$numbers = [ordered]@{ intervalMinutes = 5; windowDays = 30; keepResolvedDays = $null; newTaskHours = $null }
 foreach ($name in $numbers.Keys) {
     $value = $alerts[$name]
     $n = 0.0

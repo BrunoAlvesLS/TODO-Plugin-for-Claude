@@ -1,7 +1,7 @@
 {
   "name": "todo-pane",
   "displayName": "To-Do List with Azure DevOps Sync",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "description": "A to-do list that opens beside your Claude chat (/todo). Add, tick off and reorder tasks, and press Start to drop a ready-made opening prompt into the chat box. Optionally keeps itself up to date from Azure DevOps (read-only, Windows): your assigned tickets, mentions, PR replies, review requests, failing builds and merge conflicts become tasks, with a notification.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -12,23 +12,35 @@
     },
     "intervalMinutes": {
       "type": "number",
-      "title": "Sync every (minutes)",
-      "description": "How often Auto-sync checks Azure DevOps, 1 to 1439 minutes. Leave empty for the default (10)."
+      "title": "Sync every (minutes) — default: 5",
+      "description": "How often Auto-sync checks Azure DevOps, 1 to 1439 minutes. Default: 5.",
+      "max": 1439,
+      "min": 1,
+      "default": 5
     },
     "windowDays": {
       "type": "number",
-      "title": "Look back (days)",
-      "description": "How far back tickets and PRs count, in days. Leave empty for the default (30)."
+      "title": "Look back (days) — default: 30",
+      "description": "How far back tickets and PRs count, in days. Default: 30.",
+      "max": 3650,
+      "min": 1,
+      "default": 30
     },
     "keepResolvedDays": {
       "type": "number",
-      "title": "Keep resolved tasks (days)",
-      "description": "Days a task the watcher closed stays listed as resolved; 0 removes it at the next sync."
+      "title": "Keep resolved tasks (days) — default: 3",
+      "description": "Days a task the watcher closed stays listed as resolved; 0 removes it at the next sync. Default: 3.",
+      "max": 3650,
+      "min": 0,
+      "default": 3
     },
     "newTaskHours": {
       "type": "number",
-      "title": "Show \"New\" tag (hours)",
-      "description": "How long a new task shows the New tag; 0 turns the tag off."
+      "title": "Show \"New\" tag (hours) — default: 24",
+      "description": "How long a new task shows the New tag; 0 turns the tag off. Default: 24.",
+      "max": 8760,
+      "min": 0,
+      "default": 24
     },
     "repository": {
       "type": "string",
@@ -42,43 +54,51 @@
     },
     "alertAssigned": {
       "type": "boolean",
-      "title": "Alert: assigned to me",
-      "description": "A ticket is assigned to you."
+      "title": "Alert: assigned to me — default: on",
+      "description": "A ticket is assigned to you.",
+      "default": true
     },
     "alertPrReplies": {
       "type": "boolean",
-      "title": "Alert: replies on my PRs",
-      "description": "Someone replied on a PR you opened."
+      "title": "Alert: replies on my PRs — default: on",
+      "description": "Someone replied on a PR you opened.",
+      "default": true
     },
     "alertReviewer": {
       "type": "boolean",
-      "title": "Alert: review requests",
-      "description": "A PR is waiting for your review."
+      "title": "Alert: review requests — default: on",
+      "description": "A PR is waiting for your review.",
+      "default": true
     },
     "alertFailedBuild": {
       "type": "boolean",
-      "title": "Alert: failing builds",
-      "description": "A build failed on your PR."
+      "title": "Alert: failing builds — default: on",
+      "description": "A build failed on your PR.",
+      "default": true
     },
     "alertMergeConflict": {
       "type": "boolean",
-      "title": "Alert: merge conflicts",
-      "description": "Your PR has a merge conflict."
+      "title": "Alert: merge conflicts — default: on",
+      "description": "Your PR has a merge conflict.",
+      "default": true
     },
     "alertMention": {
       "type": "boolean",
-      "title": "Alert: @mentions",
-      "description": "You were @mentioned on a ticket."
+      "title": "Alert: @mentions — default: on",
+      "description": "You were @mentioned on a ticket.",
+      "default": true
     },
     "alertChildItems": {
       "type": "boolean",
-      "title": "Alert: new child items",
-      "description": "A new task or bug appeared under one of your tickets."
+      "title": "Alert: new child items — default: on",
+      "description": "A new task or bug appeared under one of your tickets.",
+      "default": true
     },
     "alertTester": {
       "type": "boolean",
-      "title": "Alert: ready to test",
-      "description": "A ticket reached the tester state and you are the Tester."
+      "title": "Alert: ready to test — default: on",
+      "description": "A ticket reached the tester state and you are the Tester.",
+      "default": true
     },
     "quietHours": {
       "type": "string",
@@ -87,8 +107,9 @@
     },
     "excludeTypes": {
       "type": "string",
-      "title": "Ignored work item types",
-      "description": "Comma-separated types never listed or alerted on, for example Epic, Feature. Leave empty for the default (Epic, Feature); type none to list every type."
+      "title": "Ignored work item types — default: Epic, Feature",
+      "description": "Comma-separated types never listed or alerted on. Type none to list every type. Default: Epic, Feature.",
+      "default": "Epic, Feature"
     },
     "ignoreIds": {
       "type": "string",
@@ -97,18 +118,21 @@
     },
     "doneStates": {
       "type": "string",
-      "title": "Done states",
-      "description": "Comma-separated states that count as finished. Leave empty for the default (Closed, Done, Removed, Resolved, Completed)."
+      "title": "Done states — default: Closed, Done, Removed, Resolved, Completed",
+      "description": "Comma-separated states that count as finished. Default: Closed, Done, Removed, Resolved, Completed.",
+      "default": "Closed, Done, Removed, Resolved, Completed"
     },
     "testerState": {
       "type": "string",
-      "title": "Ready-to-test state",
-      "description": "The state that means a ticket is ready for you to test. Leave empty for the default (Resolved)."
+      "title": "Ready-to-test state — default: Resolved",
+      "description": "The state that means a ticket is ready for you to test. Default: Resolved.",
+      "default": "Resolved"
     },
     "testerField": {
       "type": "string",
-      "title": "Tester field",
-      "description": "Work item field that holds the tester. Leave empty for the default (Custom.Tester)."
+      "title": "Tester field — default: Custom.Tester",
+      "description": "Work item field that holds the tester. Default: Custom.Tester.",
+      "default": "Custom.Tester"
     },
     "roleFields": {
       "type": "string",
@@ -124,3 +148,4 @@
   "repository": "https://github.com/BrunoAlvesLS/TODO-Plugin-for-Claude",
   "homepage": "https://github.com/BrunoAlvesLS/TODO-Plugin-for-Claude"
 }
+
